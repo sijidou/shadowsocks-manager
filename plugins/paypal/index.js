@@ -2,11 +2,34 @@ const log4js = require('log4js');
 const logger = log4js.getLogger('paypal');
 const knex = appRequire('init/knex').knex;
 const cron = appRequire('init/cron');
-const paypal = require('paypal-rest-sdk');
+const paypal = require('./paypalClient');
 const account = appRequire('plugins/account/index');
 const moment = require('moment');
+const crypto = require('crypto');
 const push = appRequire('plugins/webgui/server/push');
 const config = appRequire('services/config').all();
+
+const ALLOWED_PAYPAL_SORT_COLUMNS = [
+  'paypal.orderId',
+  'paypal.orderType',
+  'paypal.amount',
+  'paypal.status',
+  'paypal.createTime',
+  'paypal.expireTime',
+  'user.username',
+  'account_plugin.port',
+];
+
+const parseSafeSort = (sort = 'paypal.createTime_desc') => {
+  const str = String(sort || 'paypal.createTime_desc');
+  const idx = str.lastIndexOf('_');
+  const col = idx > 0 ? str.slice(0, idx) : 'paypal.createTime';
+  const dir = idx > 0 ? str.slice(idx + 1).toLowerCase() : 'desc';
+  return {
+    column: ALLOWED_PAYPAL_SORT_COLUMNS.includes(col) ? col : 'paypal.createTime',
+    dir: dir === 'asc' ? 'asc' : 'desc',
+  };
+};
 const ref = appRequire('plugins/webgui_ref/time');
 const orderPlugin = appRequire('plugins/webgui_order');
 const groupPlugin = appRequire('plugins/group');
@@ -57,7 +80,7 @@ const createOrder = async (user, account, orderId) => {
         }
       });
     });
-    const myOrderId = moment().format('YYYYMMDDHHmmss') + Math.random().toString().substr(2, 6);
+    const myOrderId = moment().format('YYYYMMDDHHmmss') + String(crypto.randomInt(0, 1000000)).padStart(6, '0');
     await knex('paypal').insert({
       orderId: myOrderId,
       paypalId: payment.id,
@@ -248,7 +271,8 @@ const orderListAndPaging = async (options = {}) => {
   }
 
   count = await count.count('orderId as count').then(success => success[0].count);
-  orders = await orders.orderBy(sort.split('_')[0], sort.split('_')[1]).limit(pageSize).offset((page - 1) * pageSize);
+  const safeSort = parseSafeSort(sort);
+  orders = await orders.orderBy(safeSort.column, safeSort.dir).limit(pageSize).offset((page - 1) * pageSize);
   orders.forEach(f => {
     f.paypalData = JSON.parse(f.paypalData);
   });

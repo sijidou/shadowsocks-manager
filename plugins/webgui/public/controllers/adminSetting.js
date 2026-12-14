@@ -96,11 +96,24 @@ app.controller('AdminSettingsController', ['$scope', '$state',
     };
     $scope.setServerForNewUser = false;
     $scope.accountServerObj = {};
+    $scope.defaultMethods = [
+      { value: 'inherit', label: '跟随节点服务器默认配置' },
+      { value: '2022-blake3-aes-256-gcm', label: '2022-blake3-aes-256-gcm' },
+      { value: '2022-blake3-aes-128-gcm', label: '2022-blake3-aes-128-gcm' },
+      { value: '2022-blake3-chacha20-poly1305', label: '2022-blake3-chacha20-poly1305' },
+      { value: '2022-blake3-chacha8-poly1305', label: '2022-blake3-chacha8-poly1305' },
+      { value: 'aes-256-gcm', label: 'aes-256-gcm' },
+      { value: 'aes-128-gcm', label: 'aes-128-gcm' },
+      { value: 'chacha20-ietf-poly1305', label: 'chacha20-ietf-poly1305' },
+    ];
     $http.get('/api/admin/order').then(success => {
       $scope.orders = success.data.filter(f => !f.baseId);
       return $http.get('/api/admin/setting/account');
     }).then(success => {
       $scope.accountData = success.data;
+      if(!$scope.accountData.defaultMethod) {
+        $scope.accountData.defaultMethod = 'inherit';
+      }
       if($scope.accountData.accountForNewUser.server) {
         $scope.setServerForNewUser = true;
         $scope.accountData.accountForNewUser.server.forEach(f => {
@@ -348,17 +361,17 @@ app.controller('AdminSettingsController', ['$scope', '$state',
     $scope.paymentTypeName = type => {
       switch(type) {
         case 'hour':
-          return '小时'; break;
+          return '小时';
         case 'day':
-          return '天'; break;
+          return '天';
         case 'week':
-          return '周'; break;
+          return '周';
         case 'month':
-          return '月'; break;
+          return '月';
         case 'season':
-          return '季'; break;
+          return '季';
         case 'year':
-          return '年'; break;
+          return '年';
         default:
           return '';
       }

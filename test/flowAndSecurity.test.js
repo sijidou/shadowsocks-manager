@@ -1,0 +1,605 @@
+'use strict';
+
+process.env.SSMGR_MEMORY_REDIS = '1';
+global.__SSMGR_TEST_NO_AUTOSTART__ = true;
+
+const { describe, it, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+const _ = require('lodash');
+const moment = require('moment');
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ssmgr-unit-'));
+const dbFile = path.join(tmpDir, 'unit.sqlite');
+
+require('../init/utils');
+
+const configPath = require.resolve('../services/config');
+const mockCfg = {
+  type: 'm',
+  db: dbFile,
+  redis: false,
+  shadowsocks: { address: '127.0.0.1:6001' },
+  manager: { address: '127.0.0.1:6002', password: 'test-manager-password' },
+  plugins: {
+    webgui: {},
+    email: { type: 'smtp', host: '127.0.0.1', port: 2525, username: 'u', password: 'p' },
+  },
+};
+
+require.cache[configPath] = {
+  id: configPath,
+  filename: configPath,
+  loaded: true,
+  exports: {
+    all: () => mockCfg,
+    get: p => _.get(mockCfg, p),
+    set: (p, v) => _.set(mockCfg, p, v),
+  },
+};
+
+const { knex } = appRequire('init/knex');
+const ciphers = appRequire('init/ciphers');
+const managerProtocol = appRequire('init/managerProtocol');
+const ss = appRequire('services/shadowsocks');
+const flowModule = appRequire('plugins/flowSaver/flow');
+const userMod = appRequire('plugins/user/index');
+const emailPlugin = appRequire('plugins/email/index');
+const validatorMiddleware = appRequire('plugins/webgui/server/validator');
+const manager = appRequire('services/manager');
+
+after(async () => {
+  await knex.destroy();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+describe('services/shadowsocks flow calculation and parsing', () => {
+  it('handles compareWithLastFlow baseline, deltas, resets, new ports, and stale ports', async () => {
+    assert.deepEqual(await ss.compareWithLastFlow({ 8388: 1000 }, null), {});
+
+    assert.deepEqual(
+      await ss.compareWithLastFlow({ 8388: 1500, 8389: 400 }, { 8388: 1000 }),
+      { 8388: 500, 8389: 400 }
+    );
+
+    // Daemon restart resets port counter below previous baseline
+    assert.deepEqual(
+      await ss.compareWithLastFlow({ 8388: 250 }, { 8388: 1000 }),
+      { 8388: 250 }
+    );
+
+    // 30 identical ticks above 5 GB trigger stale-port restart callback
+    const stalePorts = [];
+    const huge = 6 * 1000 * 1000 * 1000;
+    for (let i = 0; i < 30; i += 1) {
+      await ss.compareWithLastFlow(
+        { 8390: huge },
+        { 8390: huge },
+        p => { stalePorts.push(p); }
+      );
+    }
+    assert.deepEqual(stalePorts, [8390]);
+  });
+
+  it('builds add payloads with optional AEAD-2022 method and parses IP lines', () => {
+    assert.equal(
+      ss.buildAddPayload(8388, 'legacy'),
+      'add: {"server_port":8388,"password":"legacy"}'
+    );
+    assert.equal(
+      ss.buildAddPayload(8388, 'k32', '2022-blake3-aes-256-gcm'),
+      'add: {"server_port":8388,"password":"k32","method":"2022-blake3-aes-256-gcm"}'
+    );
+
+    const sampleSs = [
+      'tcp ESTAB 0 0 10.0.0.2:8388 198.51.100.2:55123',
+      'tcp ESTAB 0 0 [2001:db8::1]:8388 [2001:db8::2]:54321',
+      'tcp ESTAB 0 0 [::ffff:10.0.0.2]:8388 [::ffff:203.0.113.5]:44444',
+      'tcp ESTAB 0 0 10.0.0.2:8389 198.51.100.9:11111',
+      'tcp TIME-WAIT 0 0 10.0.0.2:8388 198.51.100.10:22222',
+    ].join('\n');
+
+    assert.deepEqual(ss.parseIpLines(sampleSs, 8388), [
+      '198.51.100.2',
+      '2001:db8::2',
+      '203.0.113.5',
+    ]);
+  });
+});
+
+describe('plugins/flowSaver/flow splitTime', () => {
+  it('routes covered ranges to coalesced day/hour/5min rollups and uncovered spans to origin', async () => {
+    const t0 = moment().startOf('day').subtract(3, 'days').valueOf();
+    const originStart = t0 - 30 * 60 * 1000;
+    const dayEnd = t0 + 24 * 3600 * 1000;
+    const hourEnd = dayEnd + 2 * 3600 * 1000;
+    const fiveMinEnd = hourEnd + 15 * 60 * 1000;
+    const end = fiveMinEnd + 3 * 60 * 1000;
+
+    const split = await flowModule.splitTime(originStart, end, {
+      day: { min: t0, max: dayEnd },
+      hour: { min: t0, max: hourEnd },
+      fiveMin: { min: t0, max: fiveMinEnd },
+    });
+
+    assert.deepEqual(split.day, [[t0, dayEnd]]);
+    assert.deepEqual(split.hour, [[dayEnd, hourEnd]]);
+    assert.deepEqual(split.fiveMin, [[hourEnd, fiveMinEnd]]);
+    assert.deepEqual(split.origin, [
+      [originStart, t0],
+      [fiveMinEnd, end],
+    ]);
+  });
+});
+
+describe('plugins/user scrypt hashing & transparent MD5 migration', () => {
+  it('hashes with scrypt, validates legacy MD5, and upgrades on checkPassword', async () => {
+    await appRequire('plugins/user/db/user').createTable();
+
+    const scryptHash = await userMod.createPassword('StrongPass!2026');
+    assert.ok(scryptHash.startsWith('scrypt$'));
+    assert.deepEqual(await userMod.verifyPasswordHash('StrongPass!2026', 'alice', scryptHash), {
+      valid: true,
+      needsRehash: false,
+    });
+    assert.deepEqual(await userMod.verifyPasswordHash('WrongPass', 'alice', scryptHash), {
+      valid: false,
+      needsRehash: false,
+    });
+
+    const legacyHash = userMod.md5('oldpass123' + 'legacy@example.com');
+    assert.deepEqual(
+      await userMod.verifyPasswordHash('oldpass123', 'legacy@example.com', legacyHash),
+      { valid: true, needsRehash: true }
+    );
+
+    await knex('user').insert({
+      username: 'legacy@example.com',
+      email: 'legacy@example.com',
+      password: legacyHash,
+      type: 'normal',
+      createTime: Date.now(),
+      lastLogin: Date.now(),
+      group: 0,
+    });
+
+    const loggedIn = await userMod.checkPassword('legacy@example.com', 'oldpass123');
+    assert.equal(loggedIn.username, 'legacy@example.com');
+
+    const upgradedRow = await knex('user').where({ username: 'legacy@example.com' }).first();
+    assert.ok(upgradedRow.password.startsWith('scrypt$'));
+    assert.deepEqual(
+      await userMod.verifyPasswordHash('oldpass123', 'legacy@example.com', upgradedRow.password),
+      { valid: true, needsRehash: false }
+    );
+  });
+});
+
+describe('plugins/webgui/server/validator Express 5 compatibility', () => {
+  it('treats numeric 0 as non-empty and rejects invalid inputs', async () => {
+    const runValidation = async (body, rulesFn) => {
+      const req = { body, query: {}, params: {} };
+      await new Promise(resolve => validatorMiddleware(req, {}, resolve));
+      rulesFn(req);
+      return req.getValidationResult();
+    };
+
+    const okResult = await runValidation({ group: 0, port: '8388' }, req => {
+      req.checkBody('group', 'bad group').notEmpty();
+      req.checkBody('port', 'bad port').isInt();
+    });
+    assert.equal(okResult.isEmpty(), true);
+
+    const badResult = await runValidation({ group: '', port: 'not-a-port' }, req => {
+      req.checkBody('group', 'bad group').notEmpty();
+      req.checkBody('port', 'bad port').isInt();
+    });
+    assert.equal(badResult.isEmpty(), false);
+    assert.equal(badResult.array().length, 2);
+  });
+});
+
+describe('plugins/email single-use OTP verification', () => {
+  it('accepts a valid OTP once and rejects replay', async () => {
+    await appRequire('plugins/email/db/email').createTable();
+    await knex('email').insert({
+      to: 'otp@example.com',
+      subject: 'Code',
+      text: 'Your code',
+      type: 'code',
+      remark: '482913',
+      time: Date.now(),
+    });
+
+    await emailPlugin.checkCode('otp@example.com', '482913');
+    await assert.rejects(() => emailPlugin.checkCode('otp@example.com', '482913'));
+  });
+});
+
+describe('E2E TCP manager <-> server SSM2 security over IPv6 [::1] and domain localhost', () => {
+  const getFreePort = (host, type = 'tcp') => new Promise((resolve, reject) => {
+    if (type === 'udp4') {
+      const dgram = require('dgram');
+      const sock = dgram.createSocket('udp4');
+      sock.bind(0, host, () => {
+        const port = sock.address().port;
+        sock.close(() => resolve(port));
+      });
+      sock.on('error', reject);
+      return;
+    }
+    const srv = net.createServer();
+    srv.listen({ host, port: 0 }, () => {
+      const port = srv.address().port;
+      srv.close(() => resolve(port));
+    });
+    srv.on('error', reject);
+  });
+
+  const buildLegacyV1Frame = (data, pwd) => {
+    const message = JSON.stringify(data);
+    const now = Date.now();
+    const timeBuffer = Buffer.from(('000000000000' + now.toString(16)).slice(-12), 'hex');
+    const dataBuffer = Buffer.from(message);
+    const length = dataBuffer.length + 4 + 6;
+    const lengthBuffer = Buffer.from(('0000' + length.toString(16)).slice(-4), 'hex');
+    const code = crypto.createHash('md5').update(now + message + pwd).digest('hex').substr(0, 8);
+    const codeBuffer = Buffer.from(code, 'hex');
+    return Buffer.concat([lengthBuffer, timeBuffer, dataBuffer, codeBuffer]);
+  };
+
+  const createTcpProxy = (targetHost, targetPort, { tamperResponse = false } = {}) => new Promise((resolve, reject) => {
+    const c2sChunks = [];
+    const s2cChunks = [];
+    const proxy = net.createServer(clientSock => {
+      const upstream = net.connect({ host: targetHost, port: targetPort });
+      let s2cBytesSeen = 0;
+      let tampered = false;
+      clientSock.on('data', chunk => {
+        c2sChunks.push(Buffer.from(chunk));
+        upstream.write(chunk);
+      });
+      upstream.on('data', chunk => {
+        let out = Buffer.from(chunk);
+        s2cChunks.push(Buffer.from(chunk));
+        s2cBytesSeen += out.length;
+        if (tamperResponse && !tampered && s2cBytesSeen > managerProtocol.SERVER_HELLO_LEN + 16) {
+          tampered = true;
+          out[out.length - 1] ^= 0xff;
+        }
+        clientSock.write(out);
+      });
+      clientSock.on('close', () => upstream.end());
+      upstream.on('close', () => clientSock.end());
+      clientSock.on('error', () => upstream.destroy());
+      upstream.on('error', () => clientSock.destroy());
+    });
+    proxy.listen({ host: '::1', port: 0 }, () => {
+      resolve({
+        port: proxy.address().port,
+        getWireBytes: () => ({
+          c2s: Buffer.concat(c2sChunks),
+          s2c: Buffer.concat(s2cChunks),
+        }),
+        close: () => new Promise(res => proxy.close(() => res())),
+      });
+    });
+    proxy.on('error', reject);
+  });
+
+  const establishManualSsm2Session = (host, port, pwd) => new Promise((resolve, reject) => {
+    const sock = net.connect({ host, port });
+    const hello = managerProtocol.buildClientHello();
+    let buf = Buffer.alloc(0);
+    let ready = false;
+    let session = null;
+    const waiters = [];
+
+    const tryPopResponse = () => {
+      while (ready && buf.length >= 4 && waiters.length > 0) {
+        const len = buf.readUInt32BE(0);
+        if (buf.length < 4 + len) { break; }
+        const body = buf.subarray(4, 4 + len);
+        buf = buf.subarray(4 + len);
+        const { reqId, res, rej } = waiters.shift();
+        try {
+          const aad = Buffer.concat([Buffer.from('s2c:'), session.transcriptHash, Buffer.from(reqId, 'utf8')]);
+          res(managerProtocol.decryptFrame(session.kS2C, body, aad));
+        } catch (err) {
+          rej(err);
+        }
+      }
+    };
+
+    sock.on('connect', () => sock.write(hello.packet));
+    sock.on('data', async chunk => {
+      buf = Buffer.concat([buf, chunk]);
+      if (!ready) {
+        if (buf.length < managerProtocol.SERVER_HELLO_LEN) { return; }
+        const shBuf = buf.subarray(0, managerProtocol.SERVER_HELLO_LEN);
+        buf = buf.subarray(managerProtocol.SERVER_HELLO_LEN);
+        try {
+          const sh = managerProtocol.parseServerHello(shBuf);
+          const psk = await managerProtocol.derivePsk(pwd);
+          const sharedSecret = managerProtocol.computeSharedSecret(hello.cPriv, sh.sPub);
+          session = managerProtocol.deriveSessionKeys({
+            psk,
+            sharedSecret,
+            cNonce: hello.cNonce,
+            cPub: hello.cPub,
+            sNonce: sh.sNonce,
+            sPub: sh.sPub,
+            sTimeBuf: sh.sTimeBuf,
+          });
+          ready = true;
+          resolve({
+            sendWithId: (reqId, body) => new Promise((res, rej) => {
+              waiters.push({ reqId, res, rej });
+              const c2sAad = Buffer.concat([Buffer.from('c2s:'), session.transcriptHash]);
+              const frame = managerProtocol.encryptFrame(session.kC2S, { ts: Date.now(), id: reqId, body }, c2sAad);
+              sock.write(Buffer.concat([session.clientMac, frame]));
+            }),
+            close: () => sock.end(),
+          });
+        } catch (err) {
+          sock.destroy();
+          reject(err);
+        }
+      } else {
+        tryPopResponse();
+      }
+    });
+    sock.on('error', reject);
+  });
+
+  it('enforces wire confidentiality, IPv6/domain SSM2, auth, anti-tamper, anti-downgrade, replay, and IP lockout', async () => {
+    const udpPort = await getFreePort('127.0.0.1', 'udp4');
+    const mgrPort = await getFreePort('::1', 'tcp');
+    const e2eDb = path.join(tmpDir, 'e2e.sqlite');
+    const mgrPass = 'e2e-Strong-Manager-Secret#2026!';
+
+    const childScript = `
+      process.env.SSMGR_MEMORY_REDIS = '1';
+      const dgram = require('dgram');
+      const _ = require('lodash');
+      require('./init/utils');
+      const cfgPath = require.resolve('./services/config');
+      const cfg = {
+        type: 's',
+        db: ${JSON.stringify(e2eDb)},
+        redis: false,
+        shadowsocks: { address: '127.0.0.1:${udpPort}' },
+        manager: {
+          address: '[::1]:${mgrPort}',
+          password: ${JSON.stringify(mgrPass)},
+          maxAuthFailures: 4,
+          authWindowSec: 60,
+          authBanSec: 60,
+        },
+      };
+      require.cache[cfgPath] = {
+        id: cfgPath,
+        filename: cfgPath,
+        loaded: true,
+        exports: {
+          all: () => cfg,
+          get: p => _.get(cfg, p),
+          set: (p, v) => _.set(cfg, p, v),
+        },
+      };
+      const udp = dgram.createSocket('udp4');
+      udp.on('message', (msg, rinfo) => {
+        const text = msg.toString();
+        if (text === 'ping') {
+          udp.send('pong', rinfo.port, rinfo.address);
+        } else if (text === 'list') {
+          udp.send('[]', rinfo.port, rinfo.address);
+        } else if (text.startsWith('add:') || text.startsWith('remove:')) {
+          console.log('UDP_EVENT:' + text);
+          udp.send('ok', rinfo.port, rinfo.address);
+        }
+      });
+      udp.bind(${udpPort}, '127.0.0.1', async () => {
+        await require('./init/loadModels').init();
+        const { knex } = appRequire('init/knex');
+        await knex('flow').insert({ port: 10088, flow: 4096, time: Date.now() });
+        appRequire('services/shadowsocks');
+        appRequire('services/server');
+        setTimeout(() => console.log('SERVER_READY'), 150);
+      });
+    `;
+
+    const child = spawn(process.execPath, ['-e', childScript], {
+      cwd: path.resolve(__dirname, '..'),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    const udpEvents = [];
+    let stderr = '';
+    child.stderr.on('data', d => { stderr += d.toString(); });
+
+    try {
+      await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          reject(new Error(`E2E server startup timeout. stderr: ${stderr}`));
+        }, 10000);
+        let stdoutBuf = '';
+        child.stdout.on('data', chunk => {
+          stdoutBuf += chunk.toString();
+          const lines = stdoutBuf.split('\n');
+          stdoutBuf = lines.pop();
+          for (const line of lines) {
+            if (line.startsWith('UDP_EVENT:')) {
+              udpEvents.push(line.slice('UDP_EVENT:'.length));
+            } else if (line.trim() === 'SERVER_READY') {
+              clearTimeout(timeout);
+              resolve();
+            }
+          }
+        });
+        child.once('exit', code => {
+          clearTimeout(timeout);
+          reject(new Error(`E2E child exited prematurely with code ${code}. stderr: ${stderr}`));
+        });
+      });
+
+      const key32 = ciphers.generateAead2022Key('2022-blake3-aes-256-gcm');
+
+      // 1. Wire confidentiality + AEAD-2022 add over IPv6 [::1]
+      const inspectProxy = await createTcpProxy('::1', mgrPort);
+      const addResult = await manager.send(
+        {
+          command: 'add',
+          port: 10088,
+          password: key32,
+          method: '2022-blake3-aes-256-gcm',
+        },
+        {
+          host: '[::1]',
+          port: inspectProxy.port,
+          password: mgrPass,
+          hostMode: 'ipv6',
+        }
+      );
+      await inspectProxy.close();
+      assert.deepEqual(addResult, {
+        port: 10088,
+        password: key32,
+        method: '2022-blake3-aes-256-gcm',
+      });
+
+      const wire = inspectProxy.getWireBytes();
+      assert.equal(wire.c2s.subarray(0, 4).equals(managerProtocol.MAGIC), true);
+      assert.equal(wire.s2c.subarray(0, 4).equals(managerProtocol.MAGIC), true);
+      for (const buf of [wire.c2s, wire.s2c]) {
+        const text = buf.toString('utf8');
+        assert.equal(text.includes(key32), false);
+        assert.equal(text.includes('"command"'), false);
+        assert.equal(text.includes('10088'), false);
+      }
+
+      await new Promise(resolve => setTimeout(resolve, 100));
+      const addEvent = udpEvents.find(ev => ev.startsWith('add:'));
+      assert.ok(addEvent, 'Expected mock UDP ss-manager to receive add command');
+      assert.deepEqual(JSON.parse(addEvent.slice('add:'.length).trim()), {
+        server_port: 10088,
+        password: key32,
+        method: '2022-blake3-aes-256-gcm',
+      });
+
+      // 2. Domain localhost list & flow queries over SSM2
+      const listResult = await manager.send(
+        { command: 'list' },
+        {
+          host: 'localhost',
+          port: mgrPort,
+          password: mgrPass,
+          hostMode: 'domain',
+        }
+      );
+      assert.equal(listResult.length, 1);
+      assert.deepEqual(listResult[0], {
+        port: 10088,
+        password: key32,
+        method: '2022-blake3-aes-256-gcm',
+      });
+
+      const flowResult = await manager.send(
+        { command: 'flow', options: { startTime: 0, endTime: Date.now() + 60000 } },
+        {
+          host: 'localhost',
+          port: mgrPort,
+          password: mgrPass,
+          hostMode: 'domain',
+        }
+      );
+      assert.equal(flowResult.length, 1);
+      assert.deepEqual(flowResult[0], { port: 10088, sumFlow: 4096 });
+
+      // 3. Rogue server rejection before client sends any command/MAC
+      let rogueReceivedBytes = 0;
+      const rogueServer = net.createServer(sock => {
+        sock.on('data', chunk => {
+          rogueReceivedBytes += chunk.length;
+          if (rogueReceivedBytes === managerProtocol.CLIENT_HELLO_LEN) {
+            const { publicKeyRaw } = managerProtocol.generateEphemeralKeyPair();
+            const sTimeBuf = Buffer.alloc(8);
+            sTimeBuf.writeBigUInt64BE(BigInt(Date.now()), 0);
+            const badServerHello = managerProtocol.buildServerHello({
+              sNonce: crypto.randomBytes(16),
+              sPub: publicKeyRaw,
+              sTimeBuf,
+              serverMac: crypto.randomBytes(32),
+            });
+            sock.write(badServerHello);
+          }
+        });
+      });
+      await new Promise(res => rogueServer.listen({ host: '::1', port: 0 }, res));
+      const roguePort = rogueServer.address().port;
+      await assert.rejects(() =>
+        manager.send({ command: 'list' }, { host: '[::1]', port: roguePort, password: mgrPass, hostMode: 'ipv6' })
+      );
+      await new Promise(res => setTimeout(res, 50));
+      assert.equal(rogueReceivedBytes, managerProtocol.CLIENT_HELLO_LEN);
+      await new Promise(res => rogueServer.close(() => res()));
+
+      // 4. Tampered response rejection
+      const tamperProxy = await createTcpProxy('::1', mgrPort, { tamperResponse: true });
+      await assert.rejects(() =>
+        manager.send({ command: 'list' }, { host: '[::1]', port: tamperProxy.port, password: mgrPass, hostMode: 'ipv6' })
+      );
+      await tamperProxy.close();
+
+      // 5. Legacy v1 downgrade frame rejected by default
+      const legacyRejected = await new Promise(resolve => {
+        const s = net.connect({ host: '::1', port: mgrPort }, () => {
+          s.write(buildLegacyV1Frame({ command: 'list' }, mgrPass));
+        });
+        let gotData = false;
+        s.on('data', () => { gotData = true; });
+        s.on('close', () => resolve(!gotData));
+        s.on('error', () => resolve(true));
+      });
+      assert.equal(legacyRejected, true);
+
+      // 6. SSM2 replay detection for duplicate reqId within same session
+      const ssm2Session = await establishManualSsm2Session('::1', mgrPort, mgrPass);
+      const dupReqId = crypto.randomBytes(16).toString('hex');
+      const r1 = await ssm2Session.sendWithId(dupReqId, { command: 'list' });
+      assert.equal(r1.code, 0);
+      const r2 = await ssm2Session.sendWithId(dupReqId, { command: 'list' });
+      assert.equal(r2.code, 2);
+      ssm2Session.close();
+
+      // 7. Wrong password + per-IP brute-force lockout (threshold=4)
+      for (let i = 0; i < 4; i += 1) {
+        await assert.rejects(() =>
+          manager.send({ command: 'list' }, { host: '[::1]', port: mgrPort, password: 'wrong-password-' + i, hostMode: 'ipv6' })
+        );
+      }
+      await new Promise(res => setTimeout(res, 50));
+      await assert.rejects(() =>
+        manager.send({ command: 'list' }, { host: '[::1]', port: mgrPort, password: mgrPass, hostMode: 'ipv6' })
+      );
+    } finally {
+      child.kill('SIGTERM');
+      await new Promise(resolve => {
+        const timer = setTimeout(() => {
+          child.kill('SIGKILL');
+          resolve();
+        }, 2000);
+        child.once('exit', () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+  });
+});
+

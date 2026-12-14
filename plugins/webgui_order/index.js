@@ -24,11 +24,28 @@ const getOrdersAndAccountNumber = async () => {
     'webgui_order.portRange as portRange',
     'webgui_order.multiServerFlow as multiServerFlow',
     'webgui_order.changeOrderType as changeOrderType',
-    'webgui_order.autoRemove as autoRemove',
     knex.raw('count(account_plugin.id) as accountNumber'),
   ])
   .leftJoin('account_plugin', 'account_plugin.orderId', 'webgui_order.id')
-  .groupBy('webgui_order.id')
+  .groupBy([
+    'webgui_order.id',
+    'webgui_order.baseId',
+    'webgui_order.name',
+    'webgui_order.shortComment',
+    'webgui_order.comment',
+    'webgui_order.type',
+    'webgui_order.cycle',
+    'webgui_order.alipay',
+    'webgui_order.paypal',
+    'webgui_order.flow',
+    'webgui_order.refTime',
+    'webgui_order.server',
+    'webgui_order.autoRemove',
+    'webgui_order.autoRemoveDelay',
+    'webgui_order.portRange',
+    'webgui_order.multiServerFlow',
+    'webgui_order.changeOrderType',
+  ])
   .orderBy('webgui_order.name', 'ASC');
   return orders;
 };

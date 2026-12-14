@@ -2,7 +2,8 @@
 
 const flowSaverServer = appRequire('plugins/flowSaver/server');
 const index = appRequire('plugins/cli/index');
-const inquirer = require('inquirer');
+const inquirerMod = require('inquirer');
+const inquirer = inquirerMod.default || inquirerMod;
 
 const menu = [
   {
@@ -87,6 +88,8 @@ const list = async () => {
         host: f.host,
         port: f.port,
         password: f.password,
+        method: f.method,
+        hostMode: f.hostMode,
       };
       menu[0].choices.push({name, value});
     });
@@ -101,10 +104,18 @@ const list = async () => {
       editServer[2].default = selectServer.server.port;
       editServer[3].default = selectServer.server.password;
       const edit = await inquirer.prompt(editServer);
-      await flowSaverServer.edit(selectServer.server.id, edit.name, edit.host, edit.port, edit.password);
+      await flowSaverServer.edit({
+        id: selectServer.server.id,
+        name: edit.name,
+        host: edit.host,
+        port: +edit.port,
+        password: edit.password,
+        method: selectServer.server.method || 'aes-256-gcm',
+        hostMode: selectServer.server.hostMode || 'auto',
+      });
       return;
     } else if (selectServer.act === 'Delete server') {
-      await flowSaverServer.del(selectServer.server);
+      await flowSaverServer.del(selectServer.server.id);
       return;
     } else if (selectServer.act === 'Back') {
       return;

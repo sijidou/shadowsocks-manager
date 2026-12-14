@@ -1,4 +1,5 @@
 const knex = appRequire('init/knex').knex;
+const crypto = require('crypto');
 
 const getRefSetting = async () => {
   const setting = await knex('webguiSetting').select().where({
@@ -14,7 +15,7 @@ const getRefSetting = async () => {
 };
 
 const addRefCode = async (userId, max = 3) => {
-  const code = Math.random().toString().substr(2, 10);
+  const code = String(crypto.randomInt(1000000000, 10000000000));
   await knex('webgui_ref_code').insert({
     code,
     sourceUserId: userId,

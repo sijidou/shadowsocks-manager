@@ -1,7 +1,9 @@
 const log4js = require('log4js');
 const logger = log4js.getLogger('webgui');
+const crypto = require('crypto');
 
 const config = appRequire('services/config').all();
+const ciphers = appRequire('init/ciphers');
 
 const user = appRequire('plugins/user/index');
 const account = appRequire('plugins/account/index');
@@ -26,11 +28,28 @@ const formatMacAddress = mac => {
   return mac.replace(/-/g, '').replace(/:/g, '').toLowerCase();
 };
 
-const getRandomPassword = passowrdLength => {
+const getRandomPassword = passwordLength => {
   const passwordChars = '23456789ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz';
-  const password = Array(passowrdLength).fill(passwordChars).map(function(x) { return x[Math.floor(Math.random() * x.length)]; }).join('');
+  let password = '';
+  for(let i = 0; i < passwordLength; i++) {
+    password += passwordChars[crypto.randomInt(0, passwordChars.length)];
+  }
   return password;
 };
+
+const setSessionUser = (req, data) => new Promise((resolve, reject) => {
+  if(!req.session || typeof req.session.regenerate !== 'function') {
+    if(req.session) {
+      Object.assign(req.session, data);
+    }
+    return resolve();
+  }
+  req.session.regenerate(err => {
+    if(err) { return reject(err); }
+    Object.assign(req.session, data);
+    req.session.save(saveErr => saveErr ? reject(saveErr) : resolve());
+  });
+});
 
 const getNewPort = async () => {
   return knex('webguiSetting').select().where({
@@ -41,7 +60,7 @@ const getNewPort = async () => {
     return success[0].value.port;
   }).then(port => {
     if(port.random) {
-      const getRandomPort = () => Math.floor(Math.random() * (port.end - port.start + 1) + port.start);
+      const getRandomPort = () => crypto.randomInt(+port.start, +port.end + 1);
       let retry = 0;
       let myPort = getRandomPort();
       const checkIfPortExists = port => {
@@ -114,6 +133,7 @@ const createUser = async (email, password, from = '') => {
   const newUserAccount = webguiSetting.accountForNewUser;
   if(newUserAccount.isEnable) {
     const port = await getNewPort();
+    const creds = await account.getNewAccountCredentials();
     if(newUserAccount.fromOrder) {
       const orderInfo = await knex('webgui_order').where({ id: newUserAccount.type }).then(s => s[0]);
       if(orderInfo) {
@@ -121,7 +141,8 @@ const createUser = async (email, password, from = '') => {
           user: userId,
           orderId: orderInfo.id,
           port,
-          password: getRandomPassword(10),
+          password: creds.password,
+          method: creds.method,
           time: Date.now(),
           limit: orderInfo.cycle,
           flow: orderInfo.flow,
@@ -135,7 +156,8 @@ const createUser = async (email, password, from = '') => {
         user: userId,
         orderId: 0,
         port,
-        password: getRandomPassword(10),
+        password: creds.password,
+        method: creds.method,
         time: Date.now(),
         limit: newUserAccount.limit || 8,
         flow: (newUserAccount.flow ? newUserAccount.flow : 350) * 1000000,
@@ -190,9 +212,8 @@ exports.signup = async (req, res) => {
       type,
       group,
     });
-    req.session.user = userId;
-    req.session.type = type;
-    if(req.body.ref) { ref.addRefUser(req.body.ref, req.session.user); }
+    await setSessionUser(req, { user: userId, type });
+    if(req.body.ref) { ref.addRefUser(req.body.ref, userId); }
     if(userId === 1) {
       res.send(type);
       return;
@@ -200,6 +221,7 @@ exports.signup = async (req, res) => {
     const newUserAccount = webguiSetting.accountForNewUser;
     if(newUserAccount.isEnable) {
       const port = await getNewPort();
+      const creds = await account.getNewAccountCredentials();
       if(newUserAccount.fromOrder) {
         const orderInfo = await knex('webgui_order').where({ id: newUserAccount.type }).then(s => s[0]);
         if(orderInfo) {
@@ -207,7 +229,8 @@ exports.signup = async (req, res) => {
             user: userId,
             orderId: orderInfo.id,
             port,
-            password: getRandomPassword(10),
+            password: creds.password,
+            method: creds.method,
             time: Date.now(),
             limit: orderInfo.cycle,
             flow: orderInfo.flow,
@@ -221,7 +244,8 @@ exports.signup = async (req, res) => {
           user: userId,
           orderId: 0,
           port,
-          password: getRandomPassword(10),
+          password: creds.password,
+          method: creds.method,
           time: Date.now(),
           limit: newUserAccount.limit || 8,
           flow: (newUserAccount.flow ? newUserAccount.flow : 350) * 1000000,
@@ -262,8 +286,7 @@ exports.login = async (req, res) => {
     const password = req.body.password;
     const result = await user.checkPassword(email, password);
     logger.info(`[${ req.body.email }] login success`);
-    req.session.user = result.id;
-    req.session.type = result.type;
+    await setSessionUser(req, { user: result.id, type: result.type });
     res.send({
       type: result.type,
       id: result.id,
@@ -290,7 +313,7 @@ exports.googleLogin = async (req, res) => {
     const {
       google_login_client_id: client_id,
       google_login_client_secret: client_secret
-    } =  config.plugins.webgui;
+    } = config.plugins.webgui;
     if(!code || !client_id) {
       return await Promise.reject();
     }
@@ -318,18 +341,16 @@ exports.googleLogin = async (req, res) => {
     });
     if(userInfo.verified_email && userInfo.email) {
       const email = userInfo.email;
-      const user = await knex('user').where({ username: email }).then(s => s[0]);
-      if(user) {
-        req.session.user = user.id;
-        req.session.type = user.type;
+      const userRecord = await knex('user').where({ username: email }).then(s => s[0]);
+      if(userRecord) {
+        await setSessionUser(req, { user: userRecord.id, type: userRecord.type });
         logger.info(`Google用户[${email}]登录`);
-        return res.send({ id: user.id, type: user.type });
+        return res.send({ id: userRecord.id, type: userRecord.type });
       } else {
-        const password = Math.random().toString();
-        const user = await createUser(email, password, 'Google');
-        req.session.user = user.id;
-        req.session.type = user.type;
-        return res.send({ id: user.id, type: user.type });
+        const password = crypto.randomBytes(24).toString('hex');
+        const created = await createUser(email, password, 'Google');
+        await setSessionUser(req, { user: created.id, type: created.type });
+        return res.send({ id: created.id, type: created.type });
       }
     }
     return await Promise.reject();
@@ -413,18 +434,16 @@ exports.facebookLogin = async (req, res) => {
     });
     if(userInfo.email) {
       const email = userInfo.email;
-      const user = await knex('user').where({ username: email }).then(s => s[0]);
-      if(user) {
-        req.session.user = user.id;
-        req.session.type = user.type;
+      const userRecord = await knex('user').where({ username: email }).then(s => s[0]);
+      if(userRecord) {
+        await setSessionUser(req, { user: userRecord.id, type: userRecord.type });
         logger.info(`Facebook用户[${email}]登录`);
-        return res.send({ id: user.id, type: user.type });
+        return res.send({ id: userRecord.id, type: userRecord.type });
       } else {
-        const password = Math.random().toString();
-        const user = await createUser(email, password, 'Facebook');
-        req.session.user = user.id;
-        req.session.type = user.type;
-        return res.send({ id: user.id, type: user.type });
+        const password = crypto.randomBytes(24).toString('hex');
+        const created = await createUser(email, password, 'Facebook');
+        await setSessionUser(req, { user: created.id, type: created.type });
+        return res.send({ id: created.id, type: created.type });
       }
     }
     return Promise.reject();
@@ -476,20 +495,18 @@ exports.githubLogin = async (req, res) => {
       },
     });
     const emailInfo = emails.filter(f => f.primary === true)[0];
-    if(emailInfo.email && emailInfo.verified) {
+    if(emailInfo && emailInfo.email && emailInfo.verified) {
       const email = emailInfo.email;
-      const user = await knex('user').where({ username: email }).then(s => s[0]);
-      if(user) {
-        req.session.user = user.id;
-        req.session.type = user.type;
+      const userRecord = await knex('user').where({ username: email }).then(s => s[0]);
+      if(userRecord) {
+        await setSessionUser(req, { user: userRecord.id, type: userRecord.type });
         logger.info(`Github用户[${email}]登录`);
-        return res.send({ id: user.id, type: user.type });
+        return res.send({ id: userRecord.id, type: userRecord.type });
       } else {
-        const password = Math.random().toString();
-        const user = await createUser(email, password, 'Github');
-        req.session.user = user.id;
-        req.session.type = user.type;
-        return res.send({ id: user.id, type: user.type });
+        const password = crypto.randomBytes(24).toString('hex');
+        const created = await createUser(email, password, 'Github');
+        await setSessionUser(req, { user: created.id, type: created.type });
+        return res.send({ id: created.id, type: created.type });
       }
     }
     return await Promise.reject();
@@ -546,20 +563,18 @@ exports.twitterLogin = async (req, res) => {
     const tokenSecret = await redis.get(`TwitterLogin:${time}`);
     const { userToken, userTokenSecret } = await tl.callback({ oauth_token, oauth_verifier }, tokenSecret);
     const userInfo = await tl.userInfo({ userToken, userTokenSecret });
-    
+
     const email = userInfo.email;
-    const user = await knex('user').where({ username: email }).then(s => s[0]);
-    if(user) {
-      req.session.user = user.id;
-      req.session.type = user.type;
+    const userRecord = await knex('user').where({ username: email }).then(s => s[0]);
+    if(userRecord) {
+      await setSessionUser(req, { user: userRecord.id, type: userRecord.type });
       logger.info(`Twitter用户[${email}]登录`);
-      return res.send({ id: user.id, type: user.type });
+      return res.send({ id: userRecord.id, type: userRecord.type });
     } else {
-      const password = Math.random().toString();
-      const user = await createUser(email, password, 'Twitter');
-      req.session.user = user.id;
-      req.session.type = user.type;
-      return res.send({ id: user.id, type: user.type });
+      const password = crypto.randomBytes(24).toString('hex');
+      const created = await createUser(email, password, 'Twitter');
+      await setSessionUser(req, { user: created.id, type: created.type });
+      return res.send({ id: created.id, type: created.type });
     }
   } catch(err) {
     logger.error(err);
@@ -570,22 +585,38 @@ exports.twitterLogin = async (req, res) => {
 exports.macLogin = (req, res) => {
   delete req.session.user;
   delete req.session.type;
-  const mac = formatMacAddress(req.body.mac);
-  const ip = req.headers['x-real-ip'] || req.connection.remoteAddress;
+  const mac = formatMacAddress(req.body.mac || '');
+  const ip = req.ip;
   macAccount.login(mac, ip)
-  .then(success => {
-    req.session.user = success.userId;
-    req.session.type = 'normal';
+  .then(success => setSessionUser(req, { user: success.userId, type: 'normal' }))
+  .then(() => {
     return res.send('success');
-  }).catch(err => {
+  }).catch(() => {
     return res.status(403).end();
   });
 };
 
 exports.logout = (req, res) => {
-  delete req.session.user;
-  delete req.session.type;
-  res.send('success');
+  if(req.session && typeof req.session.destroy === 'function') {
+    req.session.destroy(() => {
+      res.clearCookie('ssmgr.sid');
+      res.send('success');
+    });
+  } else {
+    res.clearCookie('ssmgr.sid');
+    res.send('success');
+  }
+};
+
+exports.getCiphers = (req, res) => {
+  res.send({
+    aead2022: ciphers.AEAD_2022_CIPHERS,
+    aead2022Methods: ciphers.AEAD_2022_METHODS,
+    modern: ciphers.MODERN_AEAD_METHODS,
+    legacy: ciphers.LEGACY_STREAM_METHODS,
+    all: ciphers.ALL_METHODS,
+    recommended: ciphers.DEFAULT_2022_METHOD,
+  });
 };
 
 exports.status = async (req, res) => {
@@ -614,7 +645,7 @@ exports.status = async (req, res) => {
     const base = await knex('webguiSetting').select().where({
       key: 'base',
     }).then(success => JSON.parse(success[0].value));
-    const account = await knex('webguiSetting').select().where({
+    const accountSetting = await knex('webguiSetting').select().where({
       key: 'account',
     }).then(success => JSON.parse(success[0].value));
     const themePrimary = base.themePrimary;
@@ -633,6 +664,7 @@ exports.status = async (req, res) => {
     const github_login_client_id = config.plugins.webgui.github_login_client_id || '';
     const twitter_login_client_id = !!config.plugins.webgui.twitter_login_consumer_key;
     const crisp = (config.plugins.webgui_crisp && config.plugins.webgui_crisp.use) ? config.plugins.webgui_crisp.websiteId : '';
+    const recommendedMethod = accountSetting.recommendedMethod || accountSetting.defaultMethod || ciphers.DEFAULT_2022_METHOD;
     let alipay;
     let paypal;
     let paypalMode;
@@ -645,8 +677,18 @@ exports.status = async (req, res) => {
     let simple;
     let macAccount;
     let showAllServer;
+    let encryptionUpgrade = {
+      needsUpgrade: false,
+      legacyAccountIds: [],
+      fallbackAccountIds: [],
+      recommendedMethod,
+    };
     if(status) {
-      email = (await knex('user').select(['email']).where({ id }).then(s => s[0])).email;
+      const userRow = await knex('user').select(['email']).where({ id }).first();
+      if(!userRow) {
+        return await Promise.reject('user not exists');
+      }
+      email = userRow.email;
       alipay = config.plugins.alipay && config.plugins.alipay.use;
       paypal = config.plugins.paypal && config.plugins.paypal.use;
       paypalMode = config.plugins.paypal && config.plugins.paypal.mode;
@@ -655,33 +697,50 @@ exports.status = async (req, res) => {
       refCode = (await knex('webguiSetting').select().where({
         key: 'webgui_ref',
       }).then(success => {
-        success[0].value = JSON.parse(success[0].value);
-        return success[0].value;
+        if(!success.length) { return {}; }
+        return JSON.parse(success[0].value);
       })).useRef;
-      subscribe = (await knex('webguiSetting').select().where({
-        key: 'account',
-      }).then(success => {
-        success[0].value = JSON.parse(success[0].value);
-        return success[0].value;
-      })).subscribe;
-      simple = (await knex('webguiSetting').select().where({
-        key: 'account',
-      }).then(success => {
-        success[0].value = JSON.parse(success[0].value);
-        return success[0].value;
-      })).simple;
-      macAccount = (await knex('webguiSetting').select().where({
-        key: 'account',
-      }).then(success => {
-        success[0].value = JSON.parse(success[0].value);
-        return success[0].value;
-      })).macAccount;
+      subscribe = accountSetting.subscribe;
+      simple = accountSetting.simple;
+      macAccount = accountSetting.macAccount;
     }
     if(status === 'normal') {
       knex('user').update({ lastLogin: Date.now() }).where({ id }).then();
-      const groupId = (await knex('user').select(['group']).where({ id }).then(s => s[0])).group;
-      multiAccount = (await knex('group').where({ id: groupId }).then(s => s[0])).multiAccount;
-      showAllServer = account.showAllServer;
+      const userGroupRow = await knex('user').select(['group']).where({ id }).first();
+      const groupId = userGroupRow ? userGroupRow.group : 0;
+      const groupRow = await knex('group').where({ id: groupId }).first();
+      multiAccount = groupRow ? groupRow.multiAccount : false;
+      showAllServer = accountSetting.showAllServer;
+
+      const userAccounts = await knex('account_plugin').where({ userId: id });
+      const ssServers = await knex('server').where({ type: 'Shadowsocks' });
+      const legacyAccountIds = [];
+      const fallbackAccountIds = [];
+      for(const acc of userAccounts) {
+        let accServers = ssServers;
+        if(acc.server) {
+          try {
+            const allowedIds = JSON.parse(acc.server);
+            if(Array.isArray(allowedIds) && allowedIds.length) {
+              accServers = ssServers.filter(s => allowedIds.includes(s.id));
+            }
+          } catch(e) {}
+        }
+        const checkServers = accServers.length ? accServers : [{ method: accountSetting.defaultMethod || ciphers.DEFAULT_FALLBACK_METHOD }];
+        const resolvedList = checkServers.map(srv => ciphers.resolveEffectiveMethod(acc, srv, ciphers.DEFAULT_FALLBACK_METHOD));
+        if(resolvedList.some(r => r.needsUpgrade)) {
+          legacyAccountIds.push(acc.id);
+        }
+        if(resolvedList.some(r => r.isFallback)) {
+          fallbackAccountIds.push(acc.id);
+        }
+      }
+      encryptionUpgrade = {
+        needsUpgrade: legacyAccountIds.length > 0,
+        legacyAccountIds,
+        fallbackAccountIds,
+        recommendedMethod,
+      };
     }
     res.send({
       status,
@@ -710,6 +769,10 @@ exports.status = async (req, res) => {
       twitter_login_client_id,
       crisp,
       showAllServer,
+      ciphers: ciphers.ALL_METHODS,
+      aead2022Ciphers: ciphers.AEAD_2022_METHODS,
+      recommendedMethod,
+      encryptionUpgrade,
     });
   } catch(err) {
     logger.error(err);
@@ -723,7 +786,7 @@ exports.sendCode = (req, res) => {
   const refCode = req.body.refCode;
   req.checkBody('email', 'Invalid email').isEmail();
   req.getValidationResult().then(result => {
-    if(result.isEmpty) { return; }
+    if(result.isEmpty()) { return; }
     return Promise.reject('invalid email');
   }).then(() => {
     return knex('webguiSetting').select().where({
@@ -733,8 +796,8 @@ exports.sendCode = (req, res) => {
     .then(success => {
       if(success.signUp.isEnable) { return; }
       if(refCode) {
-        return ref.checkRefCodeForSignup(refCode).then(success => {
-          if(success) { return; }
+        return ref.checkRefCodeForSignup(refCode).then(valid => {
+          if(valid) { return; }
           return Promise.reject('invalid ref code');
         });
       }
@@ -750,15 +813,15 @@ exports.sendCode = (req, res) => {
       success[0].value = JSON.parse(success[0].value);
       return success[0].value.code;
     });
-  }).then(success =>{
+  }).then(success => {
     const email = req.body.email.toString().toLowerCase();
-    const ip = req.headers['x-real-ip'] || req.connection.remoteAddress;
+    const ip = req.ip;
     const session = req.sessionID;
     return emailPlugin.sendCode(email, success.title || 'ss验证码', success.content || '欢迎新用户注册，\n您的验证码是：', {
       ip,
       session,
     });
-  }).then(success => {
+  }).then(() => {
     res.send('success');
   }).catch(err => {
     logger.error(err);
@@ -772,8 +835,7 @@ exports.sendCode = (req, res) => {
 };
 
 exports.sendResetPasswordEmail = (req, res) => {
-  const crypto = require('crypto');
-  const email = req.body.email.toString().toLowerCase();
+  const email = (req.body.email || '').toString().toLowerCase();
   let token = null;
   let resetEmail;
   knex('webguiSetting').select().where({
@@ -794,12 +856,12 @@ exports.sendResetPasswordEmail = (req, res) => {
       }
       return users[0];
     });
-  }).then(user => {
-    if(user.resetPasswordTime + 600 * 1000 >= Date.now()) {
+  }).then(userInfo => {
+    if(userInfo.resetPasswordTime + 600 * 1000 >= Date.now()) {
       return Promise.reject('already send');
     }
     token = crypto.randomBytes(16).toString('hex');
-    const ip = req.headers['x-real-ip'] || req.connection.remoteAddress;
+    const ip = req.ip;
     const session = req.sessionID;
     const address = config.plugins.webgui.site + '/home/password/reset/' + token;
     if(resetEmail.content.indexOf('${address}') >= 0) {
@@ -812,14 +874,14 @@ exports.sendResetPasswordEmail = (req, res) => {
       session,
       type: 'reset',
     });
-  }).then(success => {
+  }).then(() => {
     return user.edit({
       username: email,
     }, {
       resetPasswordId: token,
       resetPasswordTime: Date.now(),
     });
-  }).then(success => {
+  }).then(() => {
     res.send('success');
   }).catch(err => {
     logger.error(err);
@@ -834,6 +896,9 @@ exports.sendResetPasswordEmail = (req, res) => {
 
 exports.checkResetPasswordToken = (req, res) => {
   const token = req.query.token;
+  if(typeof token !== 'string' || !/^[0-9a-f]{32}$/.test(token)) {
+    return res.status(403).end();
+  }
   knex('user').select().where({
     resetPasswordId: token,
   }).whereBetween('resetPasswordTime', [ Date.now() - 600 * 1000, Date.now() ])
@@ -842,7 +907,7 @@ exports.checkResetPasswordToken = (req, res) => {
       return Promise.reject('user not exists');
     }
     return users[0];
-  }).then(success => {
+  }).then(() => {
     res.send('success');
   }).catch(err => {
     console.log(err);
@@ -854,19 +919,29 @@ exports.resetPassword = (req, res) => {
   req.checkBody('token', 'Invalid token').notEmpty();
   req.checkBody('password', 'Invalid password').notEmpty();
   req.getValidationResult().then(result => {
-    if(result.isEmpty) { return; }
+    if(result.isEmpty()) { return; }
     return Promise.reject('invalid body');
-  }).then(() => {
+  }).then(async () => {
     const token = req.body.token;
     const password = req.body.password;
+    if(typeof token !== 'string' || !/^[0-9a-f]{32}$/.test(token)) {
+      return Promise.reject('invalid token');
+    }
+    const targetUser = await knex('user')
+      .where({ resetPasswordId: token })
+      .whereBetween('resetPasswordTime', [ Date.now() - 600 * 1000, Date.now() ])
+      .first();
+    if(!targetUser) {
+      return Promise.reject('invalid or expired token');
+    }
     return user.edit({
-      resetPasswordId: token,
+      id: targetUser.id,
     }, {
       password,
       resetPasswordId: null,
       resetPasswordTime: null,
     });
-  }).then(success => {
+  }).then(() => {
     res.send('success');
   }).catch(err => {
     logger.error(err);

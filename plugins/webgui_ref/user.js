@@ -1,7 +1,8 @@
 const knex = appRequire('init/knex').knex;
+const crypto = require('crypto');
 
 const addRefCode = async (userId, max = 3) => {
-  const code = Math.random().toString().substr(2, 10);
+  const code = String(crypto.randomInt(1000000000, 10000000000));
   await knex('webgui_ref_code').insert({
     code,
     sourceUserId: userId,
@@ -37,7 +38,7 @@ const getRefCode = async userId => {
     knex.raw('count(webgui_ref.codeId) as count'),
   ]).where({ sourceUserId: userId })
   .leftJoin('webgui_ref', 'webgui_ref_code.id', 'webgui_ref.codeId')
-  .groupBy('webgui_ref_code.id');
+  .groupBy(['webgui_ref_code.id', 'webgui_ref_code.code', 'webgui_ref_code.maxUser']);
   return code;
 };
 

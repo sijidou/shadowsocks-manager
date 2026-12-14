@@ -2,7 +2,7 @@ const log4js = require('log4js');
 const logger = log4js.getLogger('alipay');
 const cron = appRequire('init/cron');
 const config = appRequire('services/config').all();
-const alipayf2f = require('alipay-ftof');
+const alipayf2f = require('./alipayClient');
 const fs = require('fs');
 const ref = appRequire('plugins/webgui_ref/time');
 const orderPlugin = appRequire('plugins/webgui_order');
@@ -39,10 +39,33 @@ if(isTelegram) {
   telegram = appRequire('plugins/webgui_telegram/admin');
 }
 
+const crypto = require('crypto');
 const knex = appRequire('init/knex').knex;
 const account = appRequire('plugins/account/index');
 const moment = require('moment');
 const push = appRequire('plugins/webgui/server/push');
+
+const ALLOWED_ALIPAY_SORT_COLUMNS = [
+  'alipay.orderId',
+  'alipay.orderType',
+  'alipay.amount',
+  'alipay.status',
+  'alipay.createTime',
+  'alipay.expireTime',
+  'user.username',
+  'account_plugin.port',
+];
+
+const parseSafeSort = (sort = 'alipay.createTime_desc') => {
+  const str = String(sort || 'alipay.createTime_desc');
+  const idx = str.lastIndexOf('_');
+  const col = idx > 0 ? str.slice(0, idx) : 'alipay.createTime';
+  const dir = idx > 0 ? str.slice(idx + 1).toLowerCase() : 'desc';
+  return {
+    column: ALLOWED_ALIPAY_SORT_COLUMNS.includes(col) ? col : 'alipay.createTime',
+    dir: dir === 'asc' ? 'asc' : 'desc',
+  };
+};
 
 const createOrder = async (user, account, orderId) => {
   const oldOrder = await knex('alipay').where({
@@ -69,7 +92,7 @@ const createOrder = async (user, account, orderId) => {
       return Promise.reject('invalid order');
     }
   }
-  const myOrderId = moment().format('YYYYMMDDHHmmss') + Math.random().toString().substr(2, 6);
+  const myOrderId = moment().format('YYYYMMDDHHmmss') + String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   const time = 60;
   const qrCode = await alipay_f2f.createQRPay({
     tradeNo: myOrderId,
@@ -261,7 +284,8 @@ const orderListAndPaging = async (options = {}) => {
   }
 
   count = await count.count('orderId as count').then(success => success[0].count);
-  orders = await orders.orderBy(sort.split('_')[0], sort.split('_')[1]).limit(pageSize).offset((page - 1) * pageSize);
+  const safeSort = parseSafeSort(sort);
+  orders = await orders.orderBy(safeSort.column, safeSort.dir).limit(pageSize).offset((page - 1) * pageSize);
   orders.forEach(f => {
     f.alipayData = JSON.parse(f.alipayData);
   });
@@ -310,7 +334,8 @@ const getCsvOrder = async (options = {}) => {
     orders = orders.where('alipay.orderId', 'like', `%${ search }%`);
   }
 
-  orders = await orders.orderBy(sort.split('_')[0], sort.split('_')[1]);
+  const safeCsvSort = parseSafeSort(sort);
+  orders = await orders.orderBy(safeCsvSort.column, safeCsvSort.dir);
   orders.forEach(f => {
     f.alipayData = JSON.parse(f.alipayData);
   });
@@ -343,7 +368,7 @@ const refund = async (orderId, amount) => {
   let refundAmount = order.amount;
   if(amount) { refundAmount = amount; }
   const result = await alipay_f2f.refund(order.orderId, {
-    refundNo: moment().format('YYYYMMDDHHmmss') + Math.random().toString().substr(2, 6),
+    refundNo: moment().format('YYYYMMDDHHmmss') + String(crypto.randomInt(0, 1000000)).padStart(6, '0'),
     refundAmount,
   });
   return result;

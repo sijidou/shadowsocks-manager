@@ -3,7 +3,6 @@ module.exports = {
   '登录': 'Sign in',
   '注册': 'Sign up',
   '邮箱': 'Email',
-  '密码': 'Password',
   '找回密码': 'Reset password',
   '验证码': 'Verification code',
   '发送验证码': 'Get code',
@@ -20,23 +19,18 @@ module.exports = {
   '密码不能为空': 'Password cannot be empty',
   '验证码已发至邮箱': 'A verification code has been sent to your email address',
   '用户注册成功':'Successfully registered.',
-  '确定': 'OK',
-  '取消': 'Cancel',
-  '关闭': 'Close',
   '下一步': 'Next',
   '无效': 'not valid',
   '已发送': 'has been sent',
 
   '服务器': 'Servers',
   '用户': 'Users',
-  '账号': 'Accounts',
   '订单': 'Orders',
   '设置': 'Settings',
   '退出': 'Exit',
 
   '我的账号': 'My account',
   '账号': 'Account',
-  '点击进入': 'Enter',
   '公告': 'Announcements',
   '暂无公告': 'Nothing here',
 
@@ -103,15 +97,12 @@ module.exports = {
 
   '用户注册失败': 'Registration failed',
   '网络异常，请稍后再试': 'Network failure. Please try again later.',
-  '用户名或密码错误': 'Incorrect username or password.',
-  '该用户尚未注册': 'No such user',
   '请输入正确的用户名格式': 'Invalid username.',
   '密码重试次数已达上限\n请稍后再试': 'Too many login attempts.\n Please try again later.',
   '验证码发送错误': 'Unable to send verification code.',
   '发送错误，请更换邮箱尝试': 'Unable to send verification code. Please try to use a different email address.',
   '请求过于频繁，请稍后再试': 'Too many requests. Please try again later.',
   '当前时段尚未开放注册': 'Registration is currently unavailable.',
-  '重置密码链接已发至您的邮箱，\n请注意查收': 'A password reset link has been sent to your email address.',
   '重置密码链接已经发送，\n请勿重复发送': 'The password reset link has already been sent. \n Please do not request it again.',
   '请输入正确的邮箱地址': 'Invalid email address.',
 
@@ -132,7 +123,6 @@ module.exports = {
   '开放注册': 'Open Registration',
   '合并多服务器流量统计': 'Sum Up Stat. of Multi-Server Data Usage',
   '注册时间': 'Signup Date',
-  '上次登录': 'Latest Signin',
 
   '创建': 'Created',
   '等待': 'Pending',
@@ -145,7 +135,6 @@ module.exports = {
   '重复新密码': 'New password again',
 
   '类型': 'Type',
-  '端口': 'Port',
   '流量(MB)': 'Data Usage(MB)',
 
   '接收消息推送': 'Receive push message',
@@ -167,7 +156,7 @@ module.exports = {
   // /admin/addAccount
   '从订单中选择类型': 'Select type from orders',
   '自动删除延迟': 'Auto deletion delay',
-  
+
   // /admin/addUser
   '普通用户': 'Normal User',
 
@@ -200,4 +189,30 @@ module.exports = {
   '删除': 'Delete',
   '确认': 'Confirm',
   '确定': 'Confirm',
+
+  '升级到 AEAD-2022 加密': 'Upgrade to AEAD-2022',
+  '升级 AEAD-2022 加密': 'Upgrade to AEAD-2022',
+  '检测到您当前使用的连接仍在使用旧版加密或短密码，目前通过过渡兼容模式仍可正常连接。': 'Your connection is currently using a legacy cipher or short password and remains active in compatibility mode.',
+  '推荐升级为更安全的 AEAD-2022 加密算法并生成高强度 Base64 密钥；升级后请同步更新客户端配置或重新拉取订阅。': 'We recommend upgrading to AEAD-2022 with a strong Base64 key. Update your client QR/subscription after upgrading.',
+  '目标加密方式': 'Target Cipher',
+  '生成高强度随机密钥（推荐）': 'Generate high-entropy random key (Recommended)',
+  '基于原密码平滑派生符合长度的密钥': 'Smoothly derive compliant key from existing password',
+  '新连接密钥': 'New Connection Key',
+  '重新生成': 'Regenerate',
+  '升级到 AEAD-2022 加密成功': 'Upgraded to AEAD-2022 successfully',
+  '请在客户端重新导入二维码或刷新订阅链接以应用新密钥：': 'Please re-import the QR code or refresh your subscription link in your client:',
+  '升级加密方式失败': 'Failed to upgrade cipher',
+  '暂不升级（保留旧加密）': 'Keep Legacy Cipher',
+  '稍后提醒': 'Remind Later',
+  '立即升级': 'Upgrade Now',
+  '生成 AEAD-2022 密钥': 'Generate AEAD-2022 Key',
+  '跟随服务器默认': 'Inherit Server Default',
+  '跟随节点服务器默认配置': 'Inherit Server Default',
+  '新账号默认加密方式': 'Default Cipher for New Accounts',
+  '兼容旧加密中': 'Compatibility Fallback',
+  'AEAD-2022 加密需要符合字节长度的标准 Base64 密钥，可点击右侧按钮一键生成': 'AEAD-2022 requires a canonical Base64 key matching the cipher byte length. Click the button to generate one.',
+  '地址方式 (Type S)': 'Address Mode (Type S)',
+  '客户端连接地址覆盖 (可选)': 'Client Address Override (Optional)',
+  '随机生成密钥': 'Generate Random Key',
+  '密码至少需要 6 位字符': 'Password must be at least 6 characters',
 };

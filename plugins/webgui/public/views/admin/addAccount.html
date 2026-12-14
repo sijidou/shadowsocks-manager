@@ -46,12 +46,23 @@
                     </div>
                 </md-input-container>
                 <md-input-container class="md-block">
-                    <label translate>密码</label>
-                    <input type="text" required name="password" ng-model="account.password">
-                    <div ng-messages="accountForm.password.$error">
-                        <div ng-message="required">密码不能为空</div>
-                    </div>
+                    <label translate>加密方式</label>
+                    <md-select ng-model="account.method">
+                        <md-option ng-repeat="m in accountMethods" ng-value="m">
+                            {{ m === 'inherit' ? ('跟随服务器默认' | translate) : m }}
+                        </md-option>
+                    </md-select>
                 </md-input-container>
+                <div layout="row" layout-align="space-between center">
+                    <md-input-container class="md-block" flex>
+                        <label translate>密码</label>
+                        <input type="text" required name="password" ng-model="account.password" style="font-family: monospace;">
+                        <div ng-messages="accountForm.password.$error">
+                            <div ng-message="required">密码不能为空</div>
+                        </div>
+                    </md-input-container>
+                    <md-button class="md-primary" ng-click="generateKey()">{{ '生成 AEAD-2022 密钥' | translate }}</md-button>
+                </div>
                 <md-input-container class="md-block" ng-if="account.fromOrder === 1 || +account.type >= 1">
                     <label translate>流量</label>
                     <input type="text" required name="flow" ng-model="account.flowStr">

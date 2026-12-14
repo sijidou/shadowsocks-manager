@@ -171,19 +171,35 @@ app
     }
   }
 ])
-.controller('UserIndexController', ['$scope', '$state', 'userApi', 'markdownDialog', '$sessionStorage', 'autopopDialog',
-  ($scope, $state, userApi, markdownDialog, $sessionStorage, autopopDialog) => {
+.controller('UserIndexController', ['$scope', '$state', 'userApi', 'markdownDialog', '$sessionStorage', 'autopopDialog', 'encryptionUpgradeDialog', 'configManager',
+  ($scope, $state, userApi, markdownDialog, $sessionStorage, autopopDialog, encryptionUpgradeDialog, configManager) => {
     $scope.setTitle('首页');
     $scope.notices = [];
     $scope.otherNotices = {};
+    const maybePromptUpgrade = () => {
+      if(userApi.shouldShowUpgradePrompt($scope.config)) {
+        encryptionUpgradeDialog.show({ config: $scope.config }).then(res => {
+          if(res === 'done') {
+            configManager.deleteConfig();
+            configManager.getConfig();
+          }
+        });
+      }
+    };
     userApi.getNotice().then(success => {
       $scope.notices = success;
+      let noticeDialogPromise = null;
       if(!$sessionStorage.showNotice) {
         $sessionStorage.showNotice = true;
         const autopopNotice = $scope.notices.filter(notice => notice.autopop);
         if(autopopNotice.length) {
-          autopopDialog.show(autopopNotice);
+          noticeDialogPromise = autopopDialog.show(autopopNotice);
         }
+      }
+      if(noticeDialogPromise) {
+        noticeDialogPromise.finally(maybePromptUpgrade);
+      } else {
+        maybePromptUpgrade();
       }
       $scope.notices.forEach(notice => {
         if(notice.title.match(/^\[([\s\S]{1,})\]([\s\S]{1,})/)) {
@@ -195,6 +211,8 @@ app
         }
       });
       $scope.notices = $scope.notices.filter(f => !f.title.match(/^\[([\s\S]{1,})\]([\s\S]{1,})/));
+    }, () => {
+      maybePromptUpgrade();
     });
     userApi.getUsage().then(success => {
       $scope.usage = success;
@@ -220,8 +238,8 @@ app
     };
   }
 ])
-.controller('UserAccountController', ['$scope', '$http', '$mdMedia', 'userApi', '$filter', 'payDialog', 'qrcodeDialog', '$interval', '$localStorage', 'changePasswordDialog', 'payByGiftCardDialog', 'subscribeDialog', '$q', '$state', 'wireGuardConfigDialog',
-  ($scope, $http, $mdMedia, userApi, $filter, payDialog, qrcodeDialog, $interval, $localStorage, changePasswordDialog, payByGiftCardDialog, subscribeDialog, $q, $state, wireGuardConfigDialog) => {
+.controller('UserAccountController', ['$scope', '$http', '$mdMedia', 'userApi', '$filter', 'payDialog', 'qrcodeDialog', '$interval', '$localStorage', 'changePasswordDialog', 'payByGiftCardDialog', 'subscribeDialog', '$q', '$state', 'wireGuardConfigDialog', 'encryptionUpgradeDialog', 'configManager',
+  ($scope, $http, $mdMedia, userApi, $filter, payDialog, qrcodeDialog, $interval, $localStorage, changePasswordDialog, payByGiftCardDialog, subscribeDialog, $q, $state, wireGuardConfigDialog, encryptionUpgradeDialog, configManager) => {
     $scope.setTitle('账号');
     $scope.setFabButton($scope.config.multiAccount ? () => {
       $scope.createOrder();
@@ -244,7 +262,7 @@ app
     if($scope.account.length >= 2) {
       $scope.flexGtSm = 50;
     }
-    
+
     const setAccountServerList = (account, server) => {
       account.forEach(a => {
         a.serverList = $scope.servers.filter(f => {
@@ -268,6 +286,10 @@ app
           success.account.forEach((a, index) => {
             $scope.account[index].data = a.data;
             $scope.account[index].password = a.password;
+            $scope.account[index].method = a.method;
+            $scope.account[index].effectiveMethod = a.effectiveMethod;
+            $scope.account[index].needsUpgrade = a.needsUpgrade;
+            $scope.account[index].isFallback = a.isFallback;
             $scope.account[index].port = a.port;
             $scope.account[index].type = a.type;
             $scope.account[index].active = a.active;
@@ -275,11 +297,13 @@ app
         } else {
           $scope.account = success.account;
           $scope.account.forEach(f => {
-            const serverId = $scope.servers.filter((server, index) => {
+            const firstServer = $scope.servers.filter((server, index) => {
               if(!f.server) { return index === 0; }
               return f.server.indexOf(server.id) >= 0;
-            })[0].id;
-            $scope.getServerPortData(f, serverId);
+            })[0];
+            if(firstServer) {
+              $scope.getServerPortData(f, firstServer.id);
+            }
           });
           setDefaultTab = true;
         }
@@ -297,6 +321,14 @@ app
         if($scope.account.length >= 2) {
           $scope.flexGtSm = 50;
         }
+        if(first && userApi.shouldShowUpgradePrompt($scope.config)) {
+          encryptionUpgradeDialog.show({ config: $scope.config }).then(res => {
+            if(res === 'done') {
+              configManager.deleteConfig();
+              getUserAccountInfo();
+            }
+          });
+        }
       });
     };
     getUserAccountInfo(true);
@@ -306,6 +338,26 @@ app
         return String.fromCharCode('0x' + p1);
       }));
     };
+    const formatHostForUrl = host => {
+      if(!host) { return ''; }
+      if(host.indexOf(':') >= 0 && !host.startsWith('[')) {
+        return `[${ host }]`;
+      }
+      return host;
+    };
+    const resolveClientMethod = (server, account) => {
+      const accountMethod = account && account.method && account.method !== 'inherit' ? account.method : null;
+      const serverMethod = server && server.method ? server.method : 'aes-256-gcm';
+      const targetMethod = accountMethod || serverMethod || 'aes-256-gcm';
+      if(userApi.isAead2022Method(targetMethod)) {
+        if(account && userApi.isValidAead2022Key(targetMethod, account.password)) {
+          return targetMethod;
+        }
+        return userApi.isAead2022Method(serverMethod) ? 'aes-256-gcm' : serverMethod;
+      }
+      return targetMethod;
+    };
+    $scope.resolveAccountMethod = (server, account) => resolveClientMethod(server, account);
     $scope.createQrCode = (server, account) => {
       if(!server) { return ''; }
       if(server.type === 'WireGuard') {
@@ -318,20 +370,24 @@ app
           'DNS = 8.8.8.8',
           '[Peer]',
           `PublicKey = ${ server.key }`,
-          `Endpoint = ${ server.host }:${ server.wgPort }`,
+          `Endpoint = ${ formatHostForUrl(server.host) }:${ server.wgPort }`,
           `AllowedIPs = 0.0.0.0/0`,
         ].join('\n');
       } else if(server.type === 'Shadowsocks') {
-        return 'ss://' + base64Encode(server.method + ':' + account.password + '@' + server.host + ':' + (account.port + server.shift));
+        const method = resolveClientMethod(server, account);
+        const host = formatHostForUrl(server.host);
+        const port = account.port + server.shift;
+        if(userApi.isAead2022Method(method)) {
+          return `ss://${ base64Encode(method + ':' + account.password) }@${ host }:${ port }#${ encodeURIComponent(server.name || '') }`;
+        }
+        return 'ss://' + base64Encode(method + ':' + account.password + '@' + host + ':' + port);
       } else if(server.type === 'Trojan') {
-        return 'trojan://' + encodeURIComponent(account.port + ':' + account.password) + '@' + server.host + ':' + server.tjPort + '#' + encodeURIComponent(server.name);
+        return 'trojan://' + encodeURIComponent(account.port + ':' + account.password) + '@' + formatHostForUrl(server.host) + ':' + server.tjPort + '#' + encodeURIComponent(server.name);
       }
     };
 
     $scope.getServerPortData = (account, serverId) => {
       account.currentServerId = serverId;
-      // const server = $scope.servers.filter(f => f.id === serverId);
-      // const scale = server[0] ? server[0].scale : 1;
       if(!account.isFlowOutOfLimit) { account.isFlowOutOfLimit = {}; }
       userApi.getServerPortData(account, serverId).then(success => {
         account.lastConnect = success.lastConnect;
@@ -350,9 +406,6 @@ app
     $scope.$on('visibilitychange', (event, status) => {
       if(status === 'visible') {
         if($localStorage.user.accountInfo && Date.now() - $localStorage.user.accountInfo.time >= 10 * 1000) {
-          // $q.all($scope.account.map(a => {
-          //   return $scope.getServerPortData(a, a.currentServerId);
-          // }));
           getUserAccountInfo();
         }
       }
@@ -360,10 +413,6 @@ app
     $scope.setInterval($interval(() => {
       if(Date.now() - $localStorage.user.accountInfo.time <= 15 * 1000) { return; }
       getUserAccountInfo();
-      // userApi.updateAccount($scope.account)
-      // .then(() => {
-      //   setAccountServerList($scope.account, $scope.servers);
-      // });
       $scope.account.forEach(a => {
         const currentServerId = a.currentServerId;
         userApi.getServerPortData(a, a.currentServerId, a.port).then(success => {
@@ -380,16 +429,28 @@ app
       }
       return 180;
     };
-    $scope.showChangePasswordDialog = (accountId, password) => {
-      changePasswordDialog.show(accountId, password).then(() => {
+    $scope.showChangePasswordDialog = (accountId, password, method) => {
+      changePasswordDialog.show(accountId, password, method).then(() => {
+        configManager.deleteConfig();
         getUserAccountInfo();
+      });
+    };
+    $scope.showUpgradeEncryptionDialog = account => {
+      encryptionUpgradeDialog.show({
+        account,
+        config: $scope.config,
+      }).then(res => {
+        if(res === 'done') {
+          configManager.deleteConfig();
+          getUserAccountInfo();
+        }
       });
     };
     $scope.subscribe = accountId => {
       subscribeDialog.show(accountId);
     };
     $scope.createOrder = account => {
-      payDialog.choosePayType(account).then(success => {
+      payDialog.choosePayType(account).then(() => {
         getUserAccountInfo();
       });
     };

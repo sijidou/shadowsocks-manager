@@ -1,4 +1,5 @@
 const app = angular.module('app');
+const window = require('window');
 
 app
   .controller('HomeController', ['$scope', '$mdMedia', '$mdSidenav', '$state', '$localStorage', 'configManager',
@@ -244,7 +245,9 @@ app
       $scope.back = () => {
         $state.go('home.login');
       };
-      const state = Math.random();
+      const stateBytes = new Uint8Array(16);
+      window.crypto.getRandomValues(stateBytes);
+      const state = Array.from(stateBytes, b => b.toString(16).padStart(2, '0')).join('');
       const google_login_client_id = $scope.config.google_login_client_id;
       const google_login_redirect_uri = $scope.config.url + '/home/google';
       $scope.google = () => {

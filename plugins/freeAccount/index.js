@@ -1,6 +1,9 @@
 const log4js = require('log4js');
 const logger = log4js.getLogger('freeAccount');
-const rp = require('request-promise');
+const crypto = require('crypto');
+const https = require('https');
+const axios = require('axios');
+const httpsAgent = new https.Agent({ minVersion: 'TLSv1.2' });
 const config = appRequire('services/config').all();
 const cron = appRequire('init/cron');
 const knex = appRequire('init/knex').knex;
@@ -49,7 +52,7 @@ const randomPort = () => {
       }
     }
   });
-  const random = Math.floor(Math.random() * portArray.length);
+  const random = crypto.randomInt(0, portArray.length);
   currentPort = portArray[random];
   return currentPort;
 };
@@ -57,7 +60,7 @@ randomPort();
 
 const randomPassword = () => {
   updateTime = Date.now();
-  currentPassword = password + Math.random().toString().substr(2, 10);
+  currentPassword = password + crypto.randomBytes(6).toString('hex').slice(0, 10);
   return currentPassword;
 };
 
@@ -185,26 +188,42 @@ cron.minute(() => {
 
 const path = require('path');
 const express = require('express');
+const helmet = require('helmet');
 const session = require('express-session');
 const sessionParser = session({
-  secret: '8d24f7b0d358a923',
+  name: 'ssmgr.free.sid',
+  secret: config.plugins.freeAccount.sessionSecret || crypto.randomBytes(32).toString('hex'),
   rolling: true,
-  resave: true,
-  saveUninitialized: true,
-  cookie: { secure: true, httpOnly: true, maxAge: 7 * 24 * 3600 * 1000 },
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    secure: !!(config.plugins.freeAccount.tls || (config.plugins.freeAccount.site && config.plugins.freeAccount.site.startsWith('https://'))),
+    httpOnly: true,
+    sameSite: 'lax',
+    maxAge: 7 * 24 * 3600 * 1000,
+  },
 });
 const app = express();
 const bodyParser = require('body-parser');
-app.use(bodyParser.json());
-app.use(bodyParser.urlencoded({ extended: true }));
+app.disable('x-powered-by');
+app.use(helmet({
+  contentSecurityPolicy: false,
+  crossOriginEmbedderPolicy: false,
+  hsts: false,
+}));
+app.use(bodyParser.json({ limit: '256kb' }));
+app.use(bodyParser.urlencoded({ extended: true, limit: '256kb' }));
 app.use(sessionParser);
 app.engine('.html', require('ejs').__express);
 app.set('view engine', 'html');
 app.set('views', path.resolve('./plugins/freeAccount/views'));
-app.set('trust proxy', 'loopback');
+app.set('trust proxy', config.plugins.freeAccount.trustProxy !== undefined ? config.plugins.freeAccount.trustProxy : 'loopback');
 app.use('/libs', express.static(path.resolve('./plugins/freeAccount/libs')));
-const listenPort = config.plugins.freeAccount.listen.split(':')[1];
-const listenHost = config.plugins.freeAccount.listen.split(':')[0];
+
+const listenStr = String(config.plugins.freeAccount.listen || '0.0.0.0:8081');
+const lastColonIdx = listenStr.lastIndexOf(':');
+const listenHost = listenStr.slice(0, lastColonIdx).replace(/^\[|\]$/g, '') || '0.0.0.0';
+const listenPort = +listenStr.slice(lastColonIdx + 1) || 8081;
 
 if(config.plugins.freeAccount.ad) {
   app.get('/ads.txt', (req, res) => {
@@ -214,7 +233,8 @@ if(config.plugins.freeAccount.ad) {
 
 app.get('/', (req, res) => {
   logger.info(`[${ req.ip }] /`);
-  qrcode = 'ss://' + Buffer.from(`${ method }:${ currentPassword }@${ address }:${ currentPort }`).toString('base64');
+  const formattedHost = (address && address.includes(':') && !address.startsWith('[')) ? `[${ address }]` : address;
+  qrcode = 'ss://' + Buffer.from(`${ method }:${ currentPassword }`).toString('base64') + `@${ formattedHost }:${ currentPort }`;
   return res.render('index', {
     recaptcha: config.plugins.freeAccount.recaptcha ? config.plugins.freeAccount.recaptcha.site : '',
     analytics,
@@ -227,22 +247,26 @@ app.get('/', (req, res) => {
 
 app.post('/qrcode', async (req, res) => {
   const token = req.body.token;
-  const ip = req.headers['x-real-ip'] || req.ip;
+  const ip = req.ip;
   let recaptchaResult = {
     success: true,
     score: 1,
   };
   if(config.plugins.freeAccount.recaptcha) {
-    recaptchaResult = await rp({
-      uri: 'https://www.google.com/recaptcha/api/siteverify',
-      method: 'POST',
-      form: {
+    const resp = await axios.post(
+      'https://www.google.com/recaptcha/api/siteverify',
+      new URLSearchParams({
         secret: config.plugins.freeAccount.recaptcha.secret,
-        response: token,
-        remoteip: ip,
-      },
-      json: true,
-    });
+        response: String(token || ''),
+        remoteip: String(ip || ''),
+      }).toString(),
+      {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        httpsAgent,
+        timeout: 10000,
+      }
+    );
+    recaptchaResult = resp.data;
   }
   if(!recaptchaResult.success) { return res.send({
     qrcode: 'ss://invalidRequest',
@@ -251,9 +275,9 @@ app.post('/qrcode', async (req, res) => {
   logger.info(`[${ ip }] ${ recaptchaResult.score }`);
   if(recaptchaResult.score < 0.5) {
     return res.send({
-    qrcode: 'ss://invalidRequest',
-    updateTime,
-    score: recaptchaResult.score,
+      qrcode: 'ss://invalidRequest',
+      updateTime,
+      score: recaptchaResult.score,
     });
   }
   res.send({ qrcode, updateTime, score: recaptchaResult.score, });

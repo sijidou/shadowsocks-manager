@@ -1,5 +1,6 @@
 const knex = appRequire('init/knex').knex;
 const manager = appRequire('services/manager');
+const ciphers = appRequire('init/ciphers');
 const { createHash } = require('crypto');
 
 const add = async accountId => {
@@ -30,21 +31,22 @@ const pwd = async (accountId, password) => {
   const servers = await knex('server').select();
   let accountServers = servers;
   const accountInfo = await knex('account_plugin').where({ id: accountId }).then(s => s[0]);
+  if (!accountInfo) { return; }
   if(accountInfo.server) {
     accountServers = servers.filter(f => {
       return JSON.parse(accountInfo.server).indexOf(f.id) >= 0;
     });
   }
-  accountServers.forEach(server => {
+  await Promise.all(accountServers.map(server => {
     if(server.type === 'WireGuard') {
       let publicKey = accountInfo.key;
       if(!publicKey) {
-        return;
+        return Promise.resolve();
       }
       if(publicKey.includes(':')) {
         publicKey = publicKey.split(':')[0];
       }
-      manager.send({
+      return manager.send({
         command: 'pwd',
         port: accountInfo.port + server.shift,
         password: publicKey,
@@ -52,37 +54,47 @@ const pwd = async (accountId, password) => {
         host: server.host,
         port: server.port,
         password: server.password,
-      });
+        hostMode: server.hostMode,
+      }).catch(() => {});
     } else if(server.type === 'Trojan') {
-      const pwd = createHash('sha224')
+      const hashPwd = createHash('sha224')
         .update(`${accountInfo.port}:${password}`, 'utf8')
         .digest('hex');
-      manager.send({
+      return manager.send({
         command: 'add',
         port: accountInfo.port,
-        password: pwd,
+        password: hashPwd,
       }, {
         host: server.host,
         port: server.port,
         password: server.password,
-      });
+        hostMode: server.hostMode,
+      }).catch(() => {});
     } else if(server.type === 'Shadowsocks'){
-      manager.send({
+      const resolved = ciphers.resolveEffectiveMethod(
+        { ...accountInfo, password },
+        server
+      );
+      return manager.send({
         command: 'pwd',
         port: accountInfo.port + server.shift,
         password,
+        method: resolved.method,
       }, {
         host: server.host,
         port: server.port,
         password: server.password,
-      });
+        hostMode: server.hostMode,
+      }).catch(() => {});
     }
-  });
+    return Promise.resolve();
+  }));
 };
 
 const edit = async accountId => {
   const servers = await knex('server').select();
   const accountInfo = await knex('account_plugin').where({ id: accountId }).then(s => s[0]);
+  if (!accountInfo) { return; }
   await Promise.all(servers.map(server => {
     return knex('account_flow').update({
       port: accountInfo.port + server.shift,
@@ -96,7 +108,8 @@ const edit = async accountId => {
 };
 
 const server = async serverId => {
-  const server = await knex('server').where({ id: serverId }).then(s => s[0]);
+  const srv = await knex('server').where({ id: serverId }).then(s => s[0]);
+  if (!srv) { return; }
   const accounts = await knex('account_plugin').where({});
   for(const account of accounts) {
     const exists = await knex('account_flow').where({
@@ -105,17 +118,17 @@ const server = async serverId => {
     }).then(s => s[0]);
     if(!exists) {
       await knex('account_flow').insert({
-        serverId: server.id,
+        serverId: srv.id,
         accountId: account.id,
-        port: account.port + server.shift,
+        port: account.port + srv.shift,
         nextCheckTime: Date.now(),
       });
     } else {
       await knex('account_flow').update({
-        port: account.port + server.shift,
+        port: account.port + srv.shift,
         nextCheckTime: Date.now(),
       }).where({
-        serverId: server.id,
+        serverId: srv.id,
         accountId: account.id,
       });
     }
@@ -123,17 +136,14 @@ const server = async serverId => {
 };
 
 const updateFlow = async (serverId, accountId, flow) => {
-  const exists = await knex('account_flow').where({
+  const numericFlow = Number(flow) || 0;
+  if (!accountId || numericFlow <= 0) { return; }
+  await knex('account_flow').where({
     serverId,
     accountId,
-  }).then(success => success[0]);
-  if(!exists) { return; }
-  await knex('account_flow').update({
-    flow: exists.flow + flow,
+  }).update({
+    flow: knex.raw('COALESCE(flow, 0) + ?', [numericFlow]),
     updateTime: Date.now(),
-  }).where({
-    serverId,
-    accountId,
   });
 };
 

@@ -1,13 +1,13 @@
-FROM ubuntu:18.04
+FROM ubuntu:24.04
 LABEL maintainer="Gyteng <igyteng@gmail.com>"
 RUN apt-get update && \
     export DEBIAN_FRONTEND=noninteractive && \
-    apt-get install tzdata iproute2 curl git sudo software-properties-common python-pip -y && \
-    pip install git+https://github.com/gyteng/shadowsocks.git@master && \
-    curl -sL https://deb.nodesource.com/setup_12.x | bash - && \
-    apt-get install -y nodejs shadowsocks-libev && \
-    git clone https://github.com/gyteng/shadowsocks-manager-tiny.git ssmgr && \
+    apt-get install -y --no-install-recommends tzdata iproute2 curl ca-certificates git sudo shadowsocks-libev && \
+    curl -fsSL https://deb.nodesource.com/setup_26.x | bash - && \
+    apt-get install -y --no-install-recommends nodejs && \
+    git clone https://github.com/gyteng/shadowsocks-manager-tiny.git /ssmgr && \
+    ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && \
     echo "Asia/Shanghai" > /etc/timezone && \
-    rm /etc/localtime && \
-    dpkg-reconfigure -f noninteractive tzdata
+    dpkg-reconfigure -f noninteractive tzdata && \
+    rm -rf /var/lib/apt/lists/*
 CMD ["node", "/ssmgr"]

@@ -1,31 +1,18 @@
-FROM node:12-alpine
+FROM node:26-alpine
 LABEL maintainer="Gyteng <igyteng@gmail.com>"
-COPY ./shadowsocks-libev /tmp/repo
+ARG SS_RUST_VERSION=1.25.0
 RUN set -ex \
-  && apk add --no-cache --virtual .build-deps \
-      autoconf \
-      automake \
-      build-base \
-      c-ares-dev \
-      libev-dev \
-      libtool \
-      libsodium-dev \
-      linux-headers \
-      mbedtls-dev \
-      pcre-dev \
-  && cd /tmp/repo \
-  && ./autogen.sh \
-  && ./configure --prefix=/usr --disable-documentation \
-  && make install \
-  && apk del .build-deps \
-  && apk add --no-cache \
-      rng-tools \
-      $(scanelf --needed --nobanner /usr/bin/ss-* \
-      | awk '{ gsub(/,/, "\nso:", $2); print "so:" $2 }' \
-      | sort -u) \
-  && rm -rf /tmp/repo
-RUN apk --no-cache add tzdata iproute2 && \
-    ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && \
-    echo "Asia/Shanghai" > /etc/timezone && \
-    npm i -g shadowsocks-manager --unsafe-perm
+  && apk add --no-cache tzdata iproute2 ca-certificates curl xz \
+  && ARCH="$(uname -m)" \
+  && case "$ARCH" in \
+       x86_64) SS_ARCH="x86_64-unknown-linux-musl" ;; \
+       aarch64) SS_ARCH="aarch64-unknown-linux-musl" ;; \
+       *) echo "Unsupported arch: $ARCH"; exit 1 ;; \
+     esac \
+  && curl -fsSL "https://github.com/shadowsocks/shadowsocks-rust/releases/download/v${SS_RUST_VERSION}/shadowsocks-v${SS_RUST_VERSION}.${SS_ARCH}.tar.xz" -o /tmp/ss.tar.xz \
+  && tar -xJf /tmp/ss.tar.xz -C /usr/local/bin ssmanager ssserver sslocal ssservice \
+  && rm -f /tmp/ss.tar.xz \
+  && ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
+  && echo "Asia/Shanghai" > /etc/timezone \
+  && npm install -g shadowsocks-manager
 CMD ["ssmgr"]

@@ -1,5 +1,5 @@
-const ONLINE_CACHE_NAME = '2021-09-02 20:45:32 <%= serviceWorkerTime%>';
-const isSWOpen = JSON.parse('<%= serviceWorker%>');
+const ONLINE_CACHE_NAME = '2026-12-11-aead2022 <%= serviceWorkerTime %>';
+const isSWOpen = <%- JSON.stringify(Boolean(serviceWorker)) %>;
 
 const emptyCacheUrl = [];
 const onlineCacheUrl = [
@@ -115,6 +115,7 @@ const onlineCacheUrl = [
   '/public/views/dialog/confirm.html',
   '/public/views/dialog/editUserComment.html',
   '/public/views/dialog/email.html',
+  '/public/views/dialog/encryptionUpgrade.html',
   '/public/views/dialog/ip.html',
   '/public/views/dialog/language.html',
   '/public/views/dialog/order.html',

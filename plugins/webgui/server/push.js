@@ -1,4 +1,5 @@
-const webpush = require('web-push');
+const webpushMod = require('web-push');
+const webpush = webpushMod.default || webpushMod;
 const vapidKeys = webpush.generateVAPIDKeys();
 const knex = appRequire('init/knex').knex;
 const config = appRequire('services/config').all();
@@ -52,6 +53,9 @@ if(config.plugins.webgui.gcmAPIKey && config.plugins.webgui.gcmSenderId) {
 
   exports.client = (req, res) => {
     const data = req.body.data;
+    if(!data || !data.endpoint) {
+      return res.status(400).end();
+    }
     if(!req.session.type || req.session.type === 'normal') {
       return knex('push').delete().where({ endpoint: data.endpoint })
       .then(() => {
@@ -70,7 +74,15 @@ if(config.plugins.webgui.gcmAPIKey && config.plugins.webgui.gcmSenderId) {
     if(!req.query.data) {
       return res.send('success');
     }
-    const data = JSON.parse(req.query.data);
+    let data;
+    try {
+      data = JSON.parse(req.query.data);
+    } catch {
+      return res.status(400).end();
+    }
+    if (!data || !data.endpoint) {
+      return res.status(400).end();
+    }
     return knex('push').delete().where({ endpoint: data.endpoint })
     .then(() => {
       res.send('success');
@@ -84,5 +96,6 @@ if(config.plugins.webgui.gcmAPIKey && config.plugins.webgui.gcmSenderId) {
 } else {
 
   exports.pushMessage = () => Promise.resolve();
-  exports.client = () => {};
+  exports.client = (req, res) => res.send('success');
+  exports.deleteClient = (req, res) => res.send('success');
 }

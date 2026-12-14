@@ -7,7 +7,7 @@ const logger = log4js.getLogger('system');
 
 const pluginLists = [];
 
-const loadOnePluginDb = name => {
+const loadOnePluginDb = async name => {
   const promises = [];
   logger.info(`Load plugin db: [ ${ name } ]`);
   try {
@@ -19,20 +19,24 @@ const loadOnePluginDb = name => {
         promises.push(appRequire(`plugins/${ name }/db/${ f }`).createTable());
       });
     }
+    await Promise.all(promises);
   } catch(err) {
     logger.error(err);
   }
-  return Promise.all(promises).then(() => {
-    const dependence = appRequire(`plugins/${ name }/dependence`);
-    logger.info(`Load plugin dependence: [ ${ name } ]`);
-    dependence.forEach(pluginName => {
-      if(pluginLists.indexOf(pluginName) < 0) {
-        pluginLists.push(pluginName);
-      }
-    });
-  }).catch(err => {
-    // logger.error(err);
-  });
+  const depPath = path.resolve(__dirname, `../plugins/${ name }/dependence.js`);
+  if (fs.existsSync(depPath)) {
+    try {
+      const dependence = appRequire(`plugins/${ name }/dependence`);
+      logger.info(`Load plugin dependence: [ ${ name } ]`);
+      dependence.forEach(pluginName => {
+        if(pluginLists.indexOf(pluginName) < 0) {
+          pluginLists.push(pluginName);
+        }
+      });
+    } catch (err) {
+      logger.error(err);
+    }
+  }
 };
 
 const loadOnePlugin = name => {

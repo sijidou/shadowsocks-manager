@@ -1,4 +1,5 @@
 const app = angular.module('app');
+const window = require('window');
 
 app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http', 'accountSortDialog','$timeout', 'adminApi', '$localStorage',
   ($scope, $state, $mdMedia, $http, accountSortDialog, $timeout, adminApi, $localStorage) => {
@@ -123,27 +124,70 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
     };
   }
 ])
-.controller('AdminAccountPageController', ['$scope', '$state', '$stateParams', '$http', '$mdMedia', '$q', 'adminApi', '$timeout', '$interval', 'qrcodeDialog', 'ipDialog', '$mdBottomSheet', 'wireGuardConfigDialog', '$filter', 'subscribeDialog',
-  ($scope, $state, $stateParams, $http, $mdMedia, $q, adminApi, $timeout, $interval, qrcodeDialog, ipDialog, $mdBottomSheet, wireGuardConfigDialog, $filter, subscribeDialog) => {
+.controller('AdminAccountPageController', ['$scope', '$state', '$stateParams', '$http', '$mdMedia', '$q', 'adminApi', '$timeout', '$interval', 'qrcodeDialog', 'ipDialog', '$mdBottomSheet', 'wireGuardConfigDialog', '$filter', 'subscribeDialog', 'userApi',
+  ($scope, $state, $stateParams, $http, $mdMedia, $q, adminApi, $timeout, $interval, qrcodeDialog, ipDialog, $mdBottomSheet, wireGuardConfigDialog, $filter, subscribeDialog, userApi) => {
     $scope.setTitle('账号');
     $scope.setMenuButton('arrow_back', 'admin.account');
     $scope.accountId = +$stateParams.accountId;
     $scope.account = { port: '...' };
     $scope.defaultTab = -1;
+    const pickClientHost = server => {
+      if(!server) { return ''; }
+      if(server.clientHost && String(server.clientHost).trim()) {
+        return String(server.clientHost).trim();
+      }
+      const rawHost = String(server.host || '').trim();
+      if(server.hostMode === 'ipv6' || server.hostMode === 'domain') {
+        return rawHost.replace(/^\[|\]$/g, '');
+      }
+      if((rawHost.match(/:/g) || []).length >= 2) {
+        return rawHost.replace(/^\[|\]$/g, '');
+      }
+      if(rawHost.indexOf(':') >= 0) {
+        const hosts = rawHost.split(':').filter(Boolean);
+        if(hosts.length > 0) {
+          const randArr = new Uint32Array(1);
+          window.crypto.getRandomValues(randArr);
+          return hosts[randArr[0] % hosts.length];
+        }
+        return rawHost;
+      }
+      return rawHost;
+    };
+    const formatHostForUrl = host => {
+      if(!host) { return ''; }
+      if(host.indexOf(':') >= 0 && !host.startsWith('[')) {
+        return `[${ host }]`;
+      }
+      return host;
+    };
+    const resolveMethodState = (server, account) => {
+      const accountMethod = account && account.method && account.method !== 'inherit' ? account.method : null;
+      const serverMethod = server && server.method ? server.method : 'aes-256-gcm';
+      const targetMethod = accountMethod || serverMethod || 'aes-256-gcm';
+      if(userApi.isAead2022Method(targetMethod)) {
+        if(account && userApi.isValidAead2022Key(targetMethod, account.password)) {
+          return { method: targetMethod, isFallback: false };
+        }
+        return {
+          method: userApi.isAead2022Method(serverMethod) ? 'aes-256-gcm' : serverMethod,
+          isFallback: true,
+        };
+      }
+      return { method: targetMethod, isFallback: false };
+    };
+    $scope.resolveAccountMethod = (server, account) => resolveMethodState(server, account).method;
+    $scope.isFallbackMethod = (server, account) => resolveMethodState(server, account).isFallback;
     $q.all([
       $http.get(`/api/admin/account/${ $scope.accountId }`),
       $http.get('/api/admin/server'),
       $http.get('/api/admin/setting/account'),
     ]).then(success => {
       $scope.account = success[0].data;
-      $scope.servers = success[1].data.map(server => {
-        if(server.host.indexOf(':') >= 0) {
-          const hosts = server.host.split(':');
-          const number = Math.ceil(Math.random() * (hosts.length - 1));
-          server.host = hosts[number];
-        }
-        return server;
-      });
+      $scope.servers = success[1].data.map(server => ({
+        ...server,
+        host: pickClientHost(server),
+      }));
       if($scope.account.server) {
         $scope.servers.sort((a, b) => {
           if($scope.account.server.indexOf(a.id) >= 0 && $scope.account.server.indexOf(b.id) < 0) {
@@ -155,9 +199,11 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
       }
       $scope.defaultTab = $scope.servers.findIndex(e => e.id === $scope.account.idle);
       if($scope.defaultTab < 0) { $scope.defaultTab = 0; }
-      $scope.getServerPortData($scope.servers[$scope.defaultTab], $scope.accountId);
+      if($scope.servers[$scope.defaultTab]) {
+        $scope.getServerPortData($scope.servers[$scope.defaultTab], $scope.accountId);
+      }
       $scope.isMultiServerFlow = !!$scope.account.multiServerFlow;
-    }).catch((err) => {
+    }).catch(() => {
       $state.go('admin.account');
     });
     let currentServerId;
@@ -169,7 +215,6 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
       adminApi.getServerPortData(serverId, accountId).then(success => {
         $scope.serverPortFlow = success.serverPortFlow;
         $scope.lastConnect = success.lastConnect;
-        // let maxFlow = 0;
         if($scope.account.data && $scope.account.data.flow > 0) {
           server.isFlowOutOfLimit = (($scope.account.data.flow + ($scope.account.data.flowPack || 0)) <= $scope.serverPortFlow);
         } else {
@@ -177,8 +222,8 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
         }
       });
       $scope.getChartData(serverId);
-      $scope.servers.forEach((server, index) => {
-        if(server.id === serverId) { return; }
+      $scope.servers.forEach((s, index) => {
+        if(s.id === serverId) { return; }
         $timeout(() => {
           adminApi.getServerPortData(serverId, accountId);
         }, index * 1000);
@@ -187,7 +232,6 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
       $scope.server = $scope.servers.filter(f => {
         return f.id === serverId;
       })[0];
-      
     };
     $scope.setInterval($interval(() => {
       const serverId = currentServerId;
@@ -203,6 +247,7 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
       }));
     };
     $scope.createQrCode = (server, account) => {
+      if(!server) { return ''; }
       if(server.type === 'WireGuard') {
         const a = account.port % 254;
         const b = (account.port - a) / 254;
@@ -213,13 +258,19 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
           'DNS = 8.8.8.8',
           '[Peer]',
           `PublicKey = ${ server.key }`,
-          `Endpoint = ${ server.host }:${ server.wgPort }`,
+          `Endpoint = ${ formatHostForUrl(server.host) }:${ server.wgPort }`,
           `AllowedIPs = 0.0.0.0/0`,
         ].join('\n');
       } else if(server.type === 'Shadowsocks') {
-        return 'ss://' + base64Encode(server.method + ':' + account.password + '@' + server.host + ':' + (account.port + server.shift));
+        const method = resolveMethodState(server, account).method;
+        const host = formatHostForUrl(server.host);
+        const port = account.port + server.shift;
+        if(userApi.isAead2022Method(method)) {
+          return `ss://${ base64Encode(method + ':' + account.password) }@${ host }:${ port }#${ encodeURIComponent(server.name || '') }`;
+        }
+        return 'ss://' + base64Encode(method + ':' + account.password + '@' + host + ':' + port);
       } else if(server.type === 'Trojan') {
-        return 'trojan://' + encodeURIComponent(account.port + ':' + account.password) + '@' + server.host + ':' + server.tjPort + '#' + encodeURIComponent(server.name);
+        return 'trojan://' + encodeURIComponent(account.port + ':' + account.password) + '@' + formatHostForUrl(server.host) + ':' + server.tjPort + '#' + encodeURIComponent(server.name);
       }
     };
     $scope.showQrcodeDialog = (server, account) => {
@@ -263,8 +314,10 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
         return (number/1000000).toFixed(0) +' MB';
       } else if (number < 1000000000000) {
         return (number/1000000000).toFixed(1) +' GB';
+      } else if (number < 1000000000000000) {
+        return (number/1000000000000).toFixed(2) +' TB';
       } else {
-        return number;
+        return (number/1000000000000000).toFixed(2) +' PB';
       }
     };
     const setChart = (lineData, pieData) => {
@@ -427,7 +480,7 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
         });
       });
     };
-    $scope.clipboardSuccess = event => {
+    $scope.clipboardSuccess = () => {
       $scope.toast($filter('translate')('二维码链接已复制到剪贴板'));
     };
     $scope.isWG = server => server.type === 'WireGuard';
@@ -441,23 +494,40 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
     };
   }
 ])
-.controller('AdminAddAccountController', ['$scope', '$state', '$http', '$mdBottomSheet', 'alertDialog', '$filter', 'setAccountServerDialog',
-  ($scope, $state, $http, $mdBottomSheet, alertDialog, $filter, setAccountServerDialog) => {
+.controller('AdminAddAccountController', ['$scope', '$state', '$http', '$mdBottomSheet', 'alertDialog', '$filter', 'setAccountServerDialog', 'userApi',
+  ($scope, $state, $http, $mdBottomSheet, alertDialog, $filter, setAccountServerDialog, userApi) => {
     $scope.setTitle('添加账号');
     $scope.setMenuButton('arrow_back', 'admin.account');
+    $scope.accountMethods = [
+      'inherit',
+      '2022-blake3-aes-256-gcm',
+      '2022-blake3-aes-128-gcm',
+      '2022-blake3-chacha20-poly1305',
+      '2022-blake3-chacha8-poly1305',
+      'aes-256-gcm',
+      'aes-128-gcm',
+      'chacha20-ietf-poly1305',
+      'xchacha20-ietf-poly1305',
+    ];
     $http.get('/api/admin/order').then(success => {
       $scope.orders = success.data.filter(f => !f.baseId);
-      $scope.account.orderId = $scope.orders[0].id;
+      if($scope.orders.length) {
+        $scope.account.orderId = $scope.orders[0].id;
+      }
     });
     $http.get('/api/admin/account/newPort').then(success => {
-      const getRandomPassword = passowrdLength => {
-        const passwordChars = '23456789ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz';
-        const password = Array(passowrdLength).fill(passwordChars).map(function(x) { return x[Math.floor(Math.random() * x.length)]; }).join('');
-        return password;
-      };
       $scope.account.port = success.data.port;
-      $scope.account.password = getRandomPassword(10);
+      $scope.account.password = userApi.generateAead2022Key('2022-blake3-aes-256-gcm');
     });
+    $scope.generateKey = () => {
+      const m = userApi.isAead2022Method($scope.account.method)
+        ? $scope.account.method
+        : '2022-blake3-aes-256-gcm';
+      if(!userApi.isAead2022Method($scope.account.method)) {
+        $scope.account.method = m;
+      }
+      $scope.account.password = userApi.generateAead2022Key(m);
+    };
     $scope.typeList = [
       {key: '不限量', value: 1},
       {key: '月', value: 3},
@@ -474,6 +544,7 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
     $scope.account = {
       type: 1,
       fromOrder: 0,
+      method: 'inherit',
       time: Date.now(),
       limit: 1,
       flow: 100000000,
@@ -488,6 +559,7 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
     const selectOrder = () => {
       if(!$scope.account.fromOrder) { return; }
       const orderInfo = $scope.orders.filter(f => +f.id === +$scope.account.orderId)[0];
+      if(!orderInfo) { return; }
       $scope.account.type = orderInfo.type;
       $scope.account.flow = orderInfo.flow;
       $scope.account.limit = orderInfo.cycle;
@@ -516,21 +588,12 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
       $scope.account.autoRemoveDelay = $filter('timeStr2Num')($scope.account.autoRemoveDelayStr);
       alertDialog.loading();
       $scope.account.flow = $filter('flowStr2Num')($scope.account.flowStr);
-      // if($scope.account.server) {
-      //   $scope.servers.forEach(server => {
-      //     if($scope.account.server.indexOf(server.id) >= 0) {
-      //       $scope.account.accountServerObj[server.id] = true;
-      //     } else {
-      //       $scope.account.accountServerObj[server.id] = false;
-      //     }
-      //   });
-      // }
-      // const server = Object.keys($scope.account.accountServerObj).map(m => $scope.account.accountServerObj[m] ? +m : null).filter(f => f);
       $http.post('/api/admin/account', {
         type: +$scope.account.type,
         orderId: $scope.account.fromOrder ? +$scope.account.orderId : 0,
         port: +$scope.account.port,
         password: $scope.account.password,
+        method: $scope.account.method === 'inherit' ? null : $scope.account.method,
         time: $scope.account.time,
         limit: +$scope.account.limit,
         flow: +$scope.account.flow,
@@ -567,7 +630,7 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
     });
     $scope.accountUser = {
       search: '',
-      searchChange: function(search) {},
+      searchChange: function() {},
       selectedItemChange: function(item) {
         $scope.account.user = item ? item.id : null;
       },
@@ -591,12 +654,32 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
     }, true);
   }
 ])
-.controller('AdminEditAccountController', ['$scope', '$state', '$stateParams', '$http', '$mdBottomSheet', 'confirmDialog', 'alertDialog', '$filter', '$q', 'setAccountServerDialog',
-  ($scope, $state, $stateParams, $http, $mdBottomSheet, confirmDialog, alertDialog, $filter, $q, setAccountServerDialog) => {
+.controller('AdminEditAccountController', ['$scope', '$state', '$stateParams', '$http', '$mdBottomSheet', 'confirmDialog', 'alertDialog', '$filter', '$q', 'setAccountServerDialog', 'userApi',
+  ($scope, $state, $stateParams, $http, $mdBottomSheet, confirmDialog, alertDialog, $filter, $q, setAccountServerDialog, userApi) => {
     $scope.setTitle('编辑账号');
     $scope.setMenuButton('arrow_back', function() {
       $state.go('admin.accountPage', { accountId: $stateParams.accountId });
     });
+    $scope.accountMethods = [
+      'inherit',
+      '2022-blake3-aes-256-gcm',
+      '2022-blake3-aes-128-gcm',
+      '2022-blake3-chacha20-poly1305',
+      '2022-blake3-chacha8-poly1305',
+      'aes-256-gcm',
+      'aes-128-gcm',
+      'chacha20-ietf-poly1305',
+      'xchacha20-ietf-poly1305',
+    ];
+    $scope.generateKey = () => {
+      const m = userApi.isAead2022Method($scope.account.method)
+        ? $scope.account.method
+        : '2022-blake3-aes-256-gcm';
+      if(!userApi.isAead2022Method($scope.account.method)) {
+        $scope.account.method = m;
+      }
+      $scope.account.password = userApi.generateAead2022Key(m);
+    };
     $scope.typeList = [
       {key: '不限量', value: 1},
       {key: '月', value: 3},
@@ -612,6 +695,7 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
     };
     $scope.account = {
       fromOrder: 0,
+      method: 'inherit',
       time: Date.now(),
       limit: 1,
       flow: 100,
@@ -623,6 +707,7 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
       let orderInfo = $scope.orders.filter(f => +f.id === +$scope.account.orderId)[0];
       if(!orderInfo) {
         orderInfo = $scope.orders[0];
+        if(!orderInfo) { return; }
         $scope.account.orderId = orderInfo.id;
       }
       let expire;
@@ -662,7 +747,9 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
       $http.get('/api/admin/order'),
     ]).then(success => {
       $scope.orders = success[2].data.filter(f => !f.baseId);
-      $scope.account.orderId = success[2].data[0].id;
+      if($scope.orders.length) {
+        $scope.account.orderId = $scope.orders[0].id;
+      }
       $scope.servers = success[0].data;
       $scope.account.type = success[1].data.type;
       if(success[1].data.orderId) {
@@ -671,10 +758,11 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
       $scope.account.orderId = success[1].data.orderId;
       $scope.account.port = success[1].data.port;
       $scope.account.password = success[1].data.password;
+      $scope.account.method = success[1].data.method || 'inherit';
       $scope.account.cleanFlow = false;
       $scope.account.autoRemove = success[1].data.autoRemove;
       $scope.account.autoRemoveDelay = success[1].data.autoRemoveDelay;
-      $scope.account.autoRemoveDelayStr = $filter('timeNum2Str')($scope.account.autoRemoveDelay);;
+      $scope.account.autoRemoveDelayStr = $filter('timeNum2Str')($scope.account.autoRemoveDelay);
       $scope.account.multiServerFlow = success[1].data.multiServerFlow;
       if(success[1].data.type >= 2 && success[1].data.type <= 5) {
         $scope.account.time = success[1].data.data.create;
@@ -712,6 +800,7 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
         orderId: $scope.account.fromOrder ? +$scope.account.orderId : 0,
         port: +$scope.account.port,
         password: $scope.account.password,
+        method: $scope.account.method === 'inherit' ? null : $scope.account.method,
         time: $scope.account.time,
         limit: +$scope.account.limit,
         flow: +$scope.account.flow,
@@ -720,7 +809,7 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
         autoRemoveDelay: $scope.account.autoRemoveDelay,
         multiServerFlow: $scope.account.multiServerFlow ? 1 : 0,
         server: $scope.account.server,
-      }).then(success => {
+      }).then(() => {
         alertDialog.show('修改账号成功', '确定');
         $state.go('admin.accountPage', { accountId: $stateParams.accountId });
       }).catch(() => {

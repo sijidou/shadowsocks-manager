@@ -5,6 +5,7 @@ shadowsocks:
 
 manager:
   address: 0.0.0.0:6002
+  # Use a high-entropy random secret (>= 16 chars). ~/.ssmgr/default.yml auto-generates one on first run.
   password: '123456'
 
 db: 'db.sqlite'

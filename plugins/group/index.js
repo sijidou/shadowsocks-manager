@@ -13,7 +13,7 @@ const getGroupsAndUserNumber = async () => {
   ])
   .count('user.id as userNumber')
   .leftJoin('user', 'user.group', 'group.id')
-  .groupBy('group.id');
+  .groupBy(['group.id', 'group.name', 'group.comment', 'group.order']);
   groups.forEach(group => {
     if(group.order) {
       group.order = JSON.parse(group.order);

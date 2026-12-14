@@ -82,7 +82,10 @@
                             <md-list-item ng-show="isSS(a.serverInfo) && !config.simple">
                                 <div flex layout="row" layout-align="space-between center">
                                     <div flex="40">{{ '加密方式：' | translate }}</div>
-                                    <div flex="60" style="text-align:right">{{a.serverInfo.method}}</div>
+                                    <div flex="60" style="text-align:right">
+                                        <span>{{ resolveAccountMethod(a.serverInfo, a) }}</span>
+                                        <span ng-if="a.isFallback" style="color: #e65100; font-size: 0.8em;">({{ '兼容旧加密中' | translate }})</span>
+                                    </div>
                                 </div>
                             </md-list-item>
                             <md-divider ng-show="isSS(a.serverInfo) && !config.simple"></md-divider>
@@ -169,7 +172,8 @@
                     <div ng-if="account.length > 1" flex-gt-lg="5"></div>
                     <div ng-if="account.length === 1" flex-gt-lg="15" flex-lg="10" flex-md="5" flex-sm="0" flex-xs="0"></div>
                 </div>
-                <md-button class="md-primary" ng-click="showChangePasswordDialog(a.id, a.password)" ng-if="!config.simple">{{ '修改密码' | translate }}</md-button>
+                <md-button class="md-primary" ng-click="showChangePasswordDialog(a.id, a.password, a.method)" ng-if="!config.simple">{{ '修改密码' | translate }}</md-button>
+                <md-button class="md-primary md-raised" ng-click="showUpgradeEncryptionDialog(a)" ng-if="!config.simple && a.needsUpgrade">{{ '升级 AEAD-2022 加密' | translate }}</md-button>
                 <md-button class="md-primary" ng-show="config.alipay || config.paypal || config.giftcard" ng-if="a.type >= 2 && a.type <= 5" ng-click="createOrder(a)">{{ '续费' | translate }}</md-button>
                 <md-button class="md-primary" ng-click="showQrcodeDialog(a.serverInfo, a)" ng-show="isSS(a.serverInfo)" ng-if="!config.simple">{{ '账号二维码' | translate }}</md-button>
                 <md-button class="md-primary" ng-click="showWireGuard(a.serverInfo, a)" ng-show="isWG(a.serverInfo)" ng-if="!config.simple">{{ '账号二维码' | translate }}</md-button>

@@ -7,10 +7,11 @@ const user = appRequire('plugins/user/index');
 const emailPlugin = appRequire('plugins/email/index');
 const account = appRequire('plugins/account/index');
 const redis = appRequire('init/redis').redis;
+const crypto = require('crypto');
 
 const isUserBindMessage = message => {
   if(!message.message || !message.message.text) { return false; }
-  if(!message.message || !message.message.chat || !message.message.chat.type === 'private') { return false; }
+  if(!message.message.chat || message.message.chat.type !== 'private') { return false; }
   if(!message.message.text.trim().match(/^\d{8}$/)) { return false; }
   return true;
 };
@@ -26,16 +27,18 @@ telegram.on('message', async message => {
     }
     const keys = await redis.keys('Temp:TelegramBind:*');
     for(const key of keys) {
-      const code =  await redis.get(key);
+      const code = await redis.get(key);
       if(code === message.message.text.trim()) {
         isFailed = false;
         const userId = key.split(':')[2];
-        bindUser(userId, message);
+        await redis.del(key);
+        await bindUser(userId, message);
+        break;
       }
     }
     if(isFailed) {
-      const failNumber = await redis.incr(`Temp:TelegramFail:${ telegramId }`);
-      if(+failNumber === 1) {
+      const nextFail = await redis.incr(`Temp:TelegramFail:${ telegramId }`);
+      if(+nextFail === 1) {
         await redis.expire(`Temp:TelegramFail:${ telegramId }`, 120);
       }
     }
@@ -90,7 +93,7 @@ exports.getCode = async (userId) => {
       telegram: botInfo.result.username,
     };
   } else {
-    code = Math.random().toString().substr(2, 8);
+    code = crypto.randomInt(10000000, 100000000).toString();
     await redis.set(`Temp:TelegramBind:${userId}`, code, 'EX', 120);
     return {
       code,
@@ -105,14 +108,14 @@ exports.unbindUser = unbindUser;
 // 用户注册功能
 const isEmail = message => {
   if(!message.message || !message.message.text) { return false; }
-  if(!message.message || !message.message.chat || !message.message.chat.type === 'private') { return false; }
-  if(!message.message.text.trim().match(/^[\w.\-]+@(?:[a-z0-9]+(?:-[a-z0-9]+)*\.)+[a-z]{2,3}$/)) { return false; }
+  if(!message.message.chat || message.message.chat.type !== 'private') { return false; }
+  if(!message.message.text.trim().match(/^[\w.-]+@(?:[a-z0-9]+(?:-[a-z0-9]+)*\.)+[a-z]{2,}$/i)) { return false; }
   return true;
 };
 
 const isSignupCodeMessage = message => {
   if(!message.message || !message.message.text) { return false; }
-  if(!message.message || !message.message.chat || !message.message.chat.type === 'private') { return false; }
+  if(!message.message.chat || message.message.chat.type !== 'private') { return false; }
   if(!message.message.text.trim().match(/^\d{6}$/)) { return false; }
   return true;
 };
@@ -131,7 +134,7 @@ telegram.on('message', async message => {
       const mailSetting = await knex('webguiSetting').select().where({
         key: 'mail',
       }).then(success => JSON.parse(success[0].value)).then(s => s.code);
-      const email = message.message.text;
+      const email = message.message.text.trim().toLowerCase();
       const isUserExists = await knex('user').where({ email }).then(s => s[0]);
       if(isUserExists) { return; }
       await emailPlugin.sendCode(email, mailSetting.title || 'ss验证码', mailSetting.content || '欢迎新用户注册，\n您的验证码是：', {
@@ -146,7 +149,7 @@ telegram.on('message', async message => {
       const userId = (await user.add({
         username: emailInfo.to,
         email: emailInfo.to,
-        password: Math.random().toString().substr(2),
+        password: crypto.randomBytes(16).toString('hex'),
         type: 'normal',
         telegramId,
       }))[0];
@@ -158,18 +161,17 @@ telegram.on('message', async message => {
         return;
       }
       const getNewPort = async () => {
-        const setting = await knex('webguiSetting').select().where({
+        const accountSetting = await knex('webguiSetting').select().where({
           key: 'account',
         }).then(success => JSON.parse(success[0].value));
-        const port = setting.port;
+        const port = accountSetting.port;
         if(port.random) {
-          const getRandomPort = () => Math.floor(Math.random() * (port.end - port.start + 1) + port.start);
+          const getRandomPort = () => crypto.randomInt(+port.start, +port.end + 1);
           let retry = 0;
           let myPort = getRandomPort();
-          const checkIfPortExists = port => {
-            let myPort = port;
+          const checkIfPortExists = targetPort => {
             return knex('account_plugin').select()
-            .where({ port }).then(success => {
+            .where({ port: targetPort }).then(success => {
               if(success.length && retry <= 30) {
                 retry++;
                 myPort = getRandomPort();
@@ -177,7 +179,7 @@ telegram.on('message', async message => {
               } else if (success.length && retry > 30) {
                 return Promise.reject('Can not get a random port');
               } else {
-                return myPort;
+                return targetPort;
               }
             });
           };
@@ -194,10 +196,12 @@ telegram.on('message', async message => {
         }
       };
       const port = await getNewPort();
+      const creds = await account.getNewAccountCredentials();
       await account.addAccount(newUserAccount.type || 5, {
         user: userId,
         port,
-        password: Math.random().toString().substr(2,10),
+        password: creds.password,
+        method: creds.method,
         time: Date.now(),
         limit: newUserAccount.limit || 8,
         flow: (newUserAccount.flow ? newUserAccount.flow : 350) * 1000000,

@@ -10,6 +10,8 @@ const qr = require('qr-image');
 const flow = appRequire('plugins/flowSaver/flow');
 const knex = appRequire('init/knex').knex;
 const orderPlugin = appRequire('plugins/webgui_order');
+const ciphers = appRequire('init/ciphers');
+const netUtils = appRequire('init/netUtils');
 
 const prettyFlow = number => {
   if(number >= 0 && number < 1000) {
@@ -22,6 +24,8 @@ const prettyFlow = number => {
     return (number / (1000 * 1000 * 1000)).toFixed(3) + ' GB';
   } else if(number >= 1000 * 1000 * 1000 * 1000 && number < 1000 * 1000 * 1000 * 1000 * 1000) {
     return (number / (1000 * 1000 * 1000 * 1000)).toFixed(3) + ' TB';
+  } else if(number >= 1000 * 1000 * 1000 * 1000 * 1000) {
+    return (number / (1000 * 1000 * 1000 * 1000 * 1000)).toFixed(3) + ' PB';
   } else {
     return number + '';
   }
@@ -35,14 +39,14 @@ const sleep = time => {
 
 const isLogin = message => {
   if(!message.message || !message.message.text) { return false; }
-  if(!message.message || !message.message.chat || !message.message.chat.type === 'private') { return false; }
+  if(!message.message.chat || message.message.chat.type !== 'private') { return false; }
   if(message.message.text.trim() !== 'login') { return false; }
   return true;
 };
 
 const isGetAccount = message => {
   if(!message.message || !message.message.text) { return false; }
-  if(!message.message || !message.message.chat || !message.message.chat.type === 'private') { return false; }
+  if(!message.message.chat || message.message.chat.type !== 'private') { return false; }
   if(message.message.text.trim() !== 'account') { return false; }
   return true;
 };
@@ -178,20 +182,16 @@ telegram.on('message', async message => {
     const serverId = message.callback_query.data.match(/^accountId\[\d{1,}\]serverId\[(\d{1,})\]$/)[1];
     const userId = await isUser(telegramId);
     const myAccount = (await account.getAccount({ userId, id: +accountId }))[0];
-    const myServer = (await server.list()).filter(server => {
-      return server.id === +serverId;
-    }).map(server => {
-      if(server.host.indexOf(':') >= 0) {
-        const hosts = server.host.split(':');
-        const number = Math.ceil(Math.random() * (hosts.length - 1));
-        server.host = hosts[number];
-      }
-      return server;
+    const myServer = (await server.list()).filter(srv => {
+      return srv.id === +serverId;
     })[0];
     if(!myAccount || !myServer) { return; }
+    const clientHost = netUtils.pickClientHost(myServer);
+    const targetPort = myAccount.port + (myServer.shift || 0);
+    const resolved = ciphers.resolveEffectiveMethod(myAccount, myServer);
+    const ssurl = netUtils.buildSsUrl(resolved.method, myAccount.password, clientHost, targetPort, myServer.name);
     let returnMessage = '账号信息\n\n';
-    const ssurl = 'ss://' + Buffer.from(`${ myServer.method }:${ myAccount.password }@${ myServer.host }:${ myAccount.port }`).toString('base64');
-    returnMessage += `地址：${ myServer.host }\n端口：${ myAccount.port }\n密码：${ myAccount.password }\n加密方式：${ myServer.method }\n\n`;
+    returnMessage += `地址：${ clientHost }\n端口：${ targetPort }\n密码：${ myAccount.password }\n加密方式：${ resolved.method }\n\n`;
     tg.sendMessage(returnMessage, telegramId);
     if(myAccount.type >= 2 && myAccount.type <= 5) {
       
@@ -220,7 +220,7 @@ telegram.on('message', async message => {
           i++;
         }
       }
-      const flowLimit = data.flow * (myAccount.isMultiServerFlow ? 1 : myServer.scale);
+      const flowLimit = data.flow * (myAccount.multiServerFlow ? 1 : myServer.scale);
       const currentFlow = (await flow.getServerPortFlowWithScale(myServer.id, myAccount.id, timeArray, myAccount.multiServerFlow))[0];
       tg.sendMessage(`流量：${ prettyFlow(currentFlow) } / ${ prettyFlow(flowLimit) }`, telegramId);
       tg.sendMessage(`过期时间：${ moment(expireTime).format('YYYY-MM-DD HH:mm') }${ isExpired }`, telegramId);

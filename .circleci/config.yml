@@ -1,14 +1,16 @@
-version: 2
+version: 2.1
 
 jobs:
 
   npm-publish:
     working_directory: ~/repo
     docker:
-      - image: circleci/node:12.4.0
+      - image: cimg/node:26.13
     steps:
       - checkout
       - run: npm install
+      - run: npm run check
+      - run: npm test
       - attach_workspace:
           at: ~/repo
       - run:
@@ -21,7 +23,7 @@ jobs:
   docker-ubuntu:
     working_directory: ~/repo
     docker:
-      - image: docker:17.05.0-ce-git
+      - image: cimg/base:current
     steps:
       - checkout
       - setup_remote_docker
@@ -32,7 +34,7 @@ jobs:
       - run:
           name: Login
           command: |
-            docker login -u $DOCKER_USERNAME -p $DOCKER_PASSWORD
+            echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
       - run:
           name: Push docker image
           command: |
@@ -41,7 +43,7 @@ jobs:
   docker-tiny:
     working_directory: ~/repo
     docker:
-      - image: docker:17.05.0-ce-git
+      - image: cimg/base:current
     steps:
       - checkout
       - setup_remote_docker
@@ -52,7 +54,7 @@ jobs:
       - run:
           name: Login
           command: |
-            docker login -u $DOCKER_USERNAME -p $DOCKER_PASSWORD
+            echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
       - run:
           name: Push docker image
           command: |
@@ -61,18 +63,10 @@ jobs:
   docker-alpine:
     working_directory: ~/repo
     docker:
-      - image: docker:17.05.0-ce-git
+      - image: cimg/base:current
     steps:
       - checkout
       - setup_remote_docker
-      - run:
-          name: Checkout libev
-          command: |
-            git clone https://github.com/shadowsocks/shadowsocks-libev.git ~/repo/docker/alpine/shadowsocks-libev
-      - run:
-          name: Install submodule
-          command: |
-            cd ~/repo/docker/alpine/shadowsocks-libev && git submodule init && git submodule update
       - run:
           name: Build docker image
           command: |
@@ -80,12 +74,12 @@ jobs:
       - run:
           name: Login
           command: |
-            docker login -u $DOCKER_USERNAME -p $DOCKER_PASSWORD
+            echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
       - run:
           name: Push docker image
           command: |
             docker push gyteng/ssmgr-alpine
-            
+
 workflows:
   version: 2
   deploy:

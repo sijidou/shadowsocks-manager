@@ -2,12 +2,51 @@ const manager = appRequire('services/manager');
 const serverManager = appRequire('plugins/flowSaver/server');
 const webguiTag = appRequire('plugins/webgui_tag');
 const knex = appRequire('init/knex').knex;
+const netUtils = appRequire('init/netUtils');
+const config = appRequire('services/config').all();
+const managerProtocol = appRequire('init/managerProtocol');
+
+const validateHostForMode = (address, hostMode) => {
+  const clean = netUtils.stripBrackets(address);
+  if (!clean || /\s/.test(clean)) {
+    return false;
+  }
+  if (hostMode === 'ipv6') {
+    return netUtils.isIPv6(clean);
+  }
+  if (hostMode === 'domain') {
+    return !netUtils.isIP(clean) && /^[a-zA-Z0-9.-]+$/.test(clean);
+  }
+  return true;
+};
+
+const validateManagerPassword = password => {
+  const raw = password === undefined || password === null ? '' : String(password);
+  if (raw.length < 6) {
+    return '节点管理密码至少需要 6 位字符';
+  }
+  if (config.manager && config.manager.rejectWeakPassword) {
+    const strength = managerProtocol.assessPasswordStrength(raw);
+    if (strength.level === 'weak') {
+      return `节点管理密码强度不足（${ strength.reason }）`;
+    }
+  }
+  return null;
+};
 
 exports.getServers = (req, res) => {
   serverManager.list({
     status: !!req.query.status,
   }).then(success => {
-    res.send(success);
+    const isSuperAdmin = req.adminInfo && req.adminInfo.id === 1;
+    const sanitized = isSuperAdmin
+      ? success
+      : success.map(s => {
+        const copy = { ...s };
+        delete copy.password;
+        return copy;
+      });
+    res.send(sanitized);
   }).catch(err => {
     console.log(err);
     res.status(500).end();
@@ -30,11 +69,18 @@ exports.getOneServer = (req, res) => {
         host: success[0].host,
         port: success[0].port,
         password: success[0].password,
+        hostMode: success[0].hostMode,
       });
     }
-    res.status(404).end();
+    return null;
   }).then(success => {
+    if(!result) {
+      return res.status(404).end();
+    }
     if(success) { result.ports = success; }
+    if(!req.adminInfo || req.adminInfo.id !== 1) {
+      delete result.password;
+    }
     res.send(result);
   }).catch(err => {
     console.log(err);
@@ -59,9 +105,18 @@ exports.addServer = async (req, res) => {
     const isTj = type === 'Trojan';
     const name = req.body.name;
     const comment = req.body.comment;
-    const address = req.body.address;
+    const address = netUtils.stripBrackets(req.body.address);
+    const hostMode = netUtils.normalizeHostMode(req.body.hostMode);
+    if(!validateHostForMode(address, hostMode)) {
+      return res.status(400).send('Invalid address for selected hostMode');
+    }
+    const clientHost = req.body.clientHost ? req.body.clientHost.toString().trim() : null;
     const port = +req.body.port;
     const password = req.body.password;
+    const pwdErr = validateManagerPassword(password);
+    if (pwdErr) {
+      return res.status(400).send(pwdErr);
+    }
     const method = req.body.method;
     const scale = req.body.scale;
     const shift = isWG ? 0 : req.body.shift;
@@ -77,11 +132,14 @@ exports.addServer = async (req, res) => {
       host: address,
       port,
       password,
+      hostMode,
     });
     const [ serverId ] = await serverManager.add({
       type,
       name,
       host: address,
+      hostMode,
+      clientHost,
       port,
       password,
       method,
@@ -119,9 +177,18 @@ exports.editServer = async (req, res) => {
     const isTj = type === 'Trojan';
     const name = req.body.name;
     const comment = req.body.comment;
-    const address = req.body.address;
+    const address = netUtils.stripBrackets(req.body.address);
+    const hostMode = netUtils.normalizeHostMode(req.body.hostMode);
+    if(!validateHostForMode(address, hostMode)) {
+      return res.status(400).send('Invalid address for selected hostMode');
+    }
+    const clientHost = req.body.clientHost ? req.body.clientHost.toString().trim() : null;
     const port = +req.body.port;
     const password = req.body.password;
+    const pwdErr = validateManagerPassword(password);
+    if (pwdErr) {
+      return res.status(400).send(pwdErr);
+    }
     const method = req.body.method;
     const scale = req.body.scale;
     const shift = isWG ? 0 : req.body.shift;
@@ -138,12 +205,15 @@ exports.editServer = async (req, res) => {
       host: address,
       port,
       password,
+      hostMode,
     });
     await serverManager.edit({
       id: serverId,
       type,
       name,
       host: address,
+      hostMode,
+      clientHost,
       port,
       password,
       method,

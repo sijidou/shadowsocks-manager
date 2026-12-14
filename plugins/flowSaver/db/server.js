@@ -1,4 +1,6 @@
 const knex = appRequire('init/knex').knex;
+const { ensureColumn } = appRequire('init/dbHelper');
+const netUtils = appRequire('init/netUtils');
 const tableName = 'server';
 const config = appRequire('services/config').all();
 const manager = appRequire('services/manager');
@@ -8,29 +10,30 @@ const logger = log4js.getLogger('flowSaver');
 const createTable = async () => {
   const exist = await knex.schema.hasTable(tableName);
   if(exist) {
-    const hasTjPort = await knex.schema.hasColumn(tableName, 'tjPort');
-    if(!hasTjPort) {
-      await knex.schema.table(tableName, function(table) {
-        table.integer('tjPort');
-      });
-    }
-
-    const hasPluginOptions = await knex.schema.hasColumn(tableName, 'pluginOptions');
-    if(!hasPluginOptions) {
-      await knex.schema.table(tableName, function(table) {
-        table.string('pluginOptions');
-      });
-    }
+    await ensureColumn(knex, tableName, 'tjPort', table => {
+      table.integer('tjPort');
+    });
+    await ensureColumn(knex, tableName, 'pluginOptions', table => {
+      table.string('pluginOptions');
+    });
+    await ensureColumn(knex, tableName, 'hostMode', table => {
+      table.string('hostMode').defaultTo('auto');
+    });
+    await ensureColumn(knex, tableName, 'clientHost', table => {
+      table.string('clientHost').defaultTo('');
+    });
   } else {
     await knex.schema.createTable(tableName, function(table) {
       table.increments('id');
       table.string('type').defaultTo('Shadowsocks');
       table.string('name');
       table.string('host');
+      table.string('hostMode').defaultTo('auto');
+      table.string('clientHost').defaultTo('');
       table.integer('port');
       table.string('password');
       table.float('scale').defaultTo(1);
-      table.string('method').defaultTo('aes-256-cfb');
+      table.string('method').defaultTo('2022-blake3-aes-256-gcm');
       table.string('comment').defaultTo('');
       table.integer('shift').defaultTo(0);
       table.string('key');
@@ -42,8 +45,10 @@ const createTable = async () => {
   }
   const list = await knex('server').select(['name', 'host', 'port', 'password']);
   if(list.length === 0 && config.manager) {
-    const host = config.manager.address.split(':')[0];
-    const port = +config.manager.address.split(':')[1];
+    const parsed = netUtils.parseHostPort(config.manager.address);
+    const host = parsed.host;
+    const port = parsed.port;
+    const hostMode = netUtils.isIPv6(host) ? 'ipv6' : 'auto';
     const password = config.manager.password;
     await manager.send({
       command: 'flow',
@@ -54,13 +59,15 @@ const createTable = async () => {
       host,
       port,
       password,
+      hostMode,
     }).catch(() => {
       logger.error(`connect to server ${ password }@${ host }:${ port } fail.`);
-      // process.exit(1);
     });
     await knex('server').insert({
       name: 'default',
       host,
+      hostMode,
+      clientHost: '',
       port,
       password,
     });

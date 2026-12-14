@@ -1,13 +1,8 @@
 const knex = appRequire('init/knex').knex;
 const config = appRequire('services/config').all();
+const netUtils = appRequire('init/netUtils');
 const moment = require('moment');
-/*
-arguments: startTime, endTime
-  or
-arguments: id, startTime, endTime
-  or
-arguments: host, port, startTime, endTime
- */
+
 const getFlow = function () {
   if(arguments[3]) {
     const host = arguments[0];
@@ -34,8 +29,9 @@ const getFlow = function () {
     .where({id})
     .whereBetween('time', [startTime, endTime]);
   } else {
-    const host = config.manager.address.split(':')[0];
-    const port = +config.manager.address.split(':')[1];
+    const parsed = netUtils.parseHostPort(config.manager.address);
+    const host = parsed.host;
+    const port = parsed.port;
     const startTime = arguments[0];
     const endTime = arguments[1];
     return knex('saveFlow').innerJoin('server', 'server.id', 'saveFlow.id')
@@ -50,200 +46,105 @@ const getFlow = function () {
   }
 };
 
-const isDay = (start, end) => {
-  let hour;
-  let minute;
-  let second;
-  let millisecond;
-  hour = moment(start).get('hour');
-  minute = moment(start).get('minute');
-  second = moment(start).get('second');
-  millisecond = moment(start).get('millisecond');
-  if(hour || minute || second || millisecond) {
-    return false;
-  }
-  hour = moment(end).get('hour');
-  minute = moment(end).get('minute');
-  second = moment(end).get('second');
-  millisecond = moment(end).get('millisecond');
-  if(hour || minute || second || millisecond) {
-    return false;
-  }
-  if(end >= Date.now()) {
-    return false;
-  }
-  return true;
+const getRollupBounds = async () => {
+  const fetchBounds = async (tableName, interval) => {
+    const row = await knex(tableName)
+      .min('time as minTime')
+      .max('time as maxTime')
+      .first();
+    if (!row || row.minTime === null || row.minTime === undefined || row.maxTime === null || row.maxTime === undefined) {
+      return null;
+    }
+    return {
+      min: Number(row.minTime),
+      max: interval === 'day'
+        ? moment(Number(row.maxTime)).add(1, 'days').startOf('day').valueOf()
+        : Number(row.maxTime) + interval,
+    };
+  };
+  const [day, hour, fiveMin] = await Promise.all([
+    fetchBounds('saveFlowDay', 'day'),
+    fetchBounds('saveFlowHour', 3600 * 1000),
+    fetchBounds('saveFlow5min', 5 * 60 * 1000),
+  ]);
+  return { day, hour, fiveMin };
 };
 
-const isHour = (start, end) => {
-  let minute;
-  let second;
-  let millisecond;
-  minute = moment(start).get('minute');
-  second = moment(start).get('second');
-  millisecond = moment(start).get('millisecond');
-  if(minute || second || millisecond) {
-    return false;
-  }
-  minute = moment(end).get('minute');
-  second = moment(end).get('second');
-  millisecond = moment(end).get('millisecond');
-  if(minute || second || millisecond) {
-    return false;
-  }
-  if(end >= Date.now()) {
-    return false;
-  }
-  return true;
-};
-
-const is5min = (start, end) => {
-  let minute;
-  let second;
-  let millisecond;
-  minute = moment(start).get('minute');
-  second = moment(start).get('second');
-  millisecond = moment(start).get('millisecond');
-  if(minute%5 || second || millisecond) {
-    return false;
-  }
-  minute = moment(end).get('minute');
-  second = moment(end).get('second');
-  millisecond = moment(end).get('millisecond');
-  if(minute%5 || second || millisecond) {
-    return false;
-  }
-  if(end >= Date.now()) {
-    return false;
-  }
-  return true;
-};
-
-// const child = appFork('plugins/flowSaver/flowChildProcess');
-// // child.setMaxListeners(200);
-// const splitTimePromises = {};
-// const sumFlowPromises = {};
-// child.on('message', msg => {
-//   if(msg[0] === 'splitTime') {
-//     splitTimePromises[msg[1]](msg[2]);
-//     delete splitTimePromises[msg[1]];
-//   } else if(msg[0] === 'sumFlow') {
-//     sumFlowPromises[msg[1]](msg[2]);
-//     delete sumFlowPromises[msg[1]];
-//   }
-// });
-
-// const splitTime = async (start, end) => {
-//   const random = Math.random().toString().substr(2);
-//   return new Promise((resolve, reject) => {
-//     splitTimePromises[random] = resolve;
-//     child.send(['splitTime', random, start, end]);
-//   });
-// };
-
-const splitTime = async (start, end) => {
+const splitTime = async (start, end, explicitBounds = null) => {
   const time = {
     day: [],
     hour: [],
     fiveMin: [],
     origin: [],
   };
+  if (start >= end) {
+    return time;
+  }
   const now = Date.now();
   const getMinute = moment(now).get('minute');
   const splitEnd = {
     day: moment(now).hour(0).minute(0).second(0).millisecond(0).valueOf(),
     hour: moment(now).minute(0).second(0).millisecond(0).valueOf(),
-    fiveMin: moment(now).minute(getMinute - getMinute%5).second(0).millisecond(0).valueOf(),
+    fiveMin: moment(now).minute(getMinute - getMinute % 5).second(0).millisecond(0).valueOf(),
   };
-  const isDay = time => {
-    const hour = moment(time).get('hour');
-    const minute = moment(time).get('minute');
-    const second = moment(time).get('second');
-    const millisecond = moment(time).get('millisecond');
-    if(hour || minute || second || millisecond) {
-      return false;
-    }
-    return true;
+  const bounds = explicitBounds || await getRollupBounds();
+
+  const isDay = t => {
+    const m = moment(t);
+    return !(m.get('hour') || m.get('minute') || m.get('second') || m.get('millisecond'));
   };
-  const isHour = time => {
-    const minute = moment(time).get('minute');
-    const second = moment(time).get('second');
-    const millisecond = moment(time).get('millisecond');
-    if(minute || second || millisecond) {
-      return false;
-    }
-    return true;
+  const isHour = t => {
+    const m = moment(t);
+    return !(m.get('minute') || m.get('second') || m.get('millisecond'));
   };
-  const is5min = time => {
-    const minute = moment(time).get('minute');
-    const second = moment(time).get('second');
-    const millisecond = moment(time).get('millisecond');
-    if(minute%5 || second || millisecond) {
-      return false;
-    }
-    return true;
+  const is5min = t => {
+    const m = moment(t);
+    return !((m.get('minute') % 5) || m.get('second') || m.get('millisecond'));
   };
-  const next = (time, type) => {
+  const next = (t, type) => {
     if(type === 'day') {
-      return moment(time).add(1, 'days').hour(0).minute(0).second(0).millisecond(0).valueOf();
+      return moment(t).add(1, 'days').hour(0).minute(0).second(0).millisecond(0).valueOf();
     }
     if(type === 'hour') {
-      return moment(time).add(1, 'hours').minute(0).second(0).millisecond(0).valueOf();
+      return moment(t).add(1, 'hours').minute(0).second(0).millisecond(0).valueOf();
     }
     if(type === '5min') {
-      const getMinute = moment(time).get('minute');
-      return moment(time).minute(getMinute - getMinute%5).add(5, 'minutes').second(0).millisecond(0).valueOf();
+      const m = moment(t).get('minute');
+      return moment(t).minute(m - m % 5).add(5, 'minutes').second(0).millisecond(0).valueOf();
     }
   };
+  const isCovered = (b, s, e) => Boolean(b && s >= b.min && e <= b.max);
+  const pushCoalesced = (arr, s, e) => {
+    if (arr.length && arr[arr.length - 1][1] === s) {
+      arr[arr.length - 1] = [arr[arr.length - 1][0], e];
+    } else {
+      arr.push([s, e]);
+    }
+  };
+
   let timeStart = start;
-  let timeEnd = end;
-  let last = 'origin';
+  const timeEnd = end;
   let i = 0;
   while(timeStart < timeEnd && i < 10000) {
-    if(isDay(timeStart) && next(timeStart, 'day') <= splitEnd.day && next(timeStart, 'day') <= end) {
-      if(last === 'day' && time.day.length) {
-        const length = time.day.length;
-        time.day[length - 1] = [
-          time.day[length - 1][0],
-          next(timeStart, 'day')
-        ];
-      } else {
-        time.day.push([timeStart, next(timeStart, 'day')]);
-      }
-      timeStart = next(timeStart, 'day');
-      last = 'day';
-    } else if(isHour(timeStart) && next(timeStart, 'hour') <= splitEnd.hour && next(timeStart, 'hour') <= end) {
-      if(last === 'hour' && time.hour.length) {
-        const length = time.hour.length;
-        time.hour[length - 1] = [
-          time.hour[length - 1][0],
-          next(timeStart, 'hour')
-        ];
-      } else {
-        time.hour.push([timeStart, next(timeStart, 'hour')]);
-      }
-      timeStart = next(timeStart, 'hour');
-      last = 'hour';
-    } else if(is5min(timeStart) && next(timeStart, '5min') <= splitEnd.fiveMin && next(timeStart, '5min') <= end) {
-      if(last === '5min' && time.fiveMin.length) {
-        const length = time.fiveMin.length;
-        time.fiveMin[length - 1] = [
-          time.fiveMin[length - 1][0],
-          next(timeStart, '5min')
-        ];
-      } else {
-        time.fiveMin.push([timeStart, next(timeStart, '5min')]);
-      }
-      timeStart = next(timeStart, '5min');
-      last = '5min';
-    } else if(next(timeStart, '5min') <= end && timeStart === start) {
-      time.origin.push([timeStart, next(timeStart, '5min')]);
-      timeStart = next(timeStart, '5min');
-      last = '5min';
+    const nextDay = next(timeStart, 'day');
+    const nextHour = next(timeStart, 'hour');
+    const next5min = next(timeStart, '5min');
+    if(isDay(timeStart) && nextDay <= splitEnd.day && nextDay <= timeEnd && isCovered(bounds.day, timeStart, nextDay)) {
+      pushCoalesced(time.day, timeStart, nextDay);
+      timeStart = nextDay;
+    } else if(isHour(timeStart) && nextHour <= splitEnd.hour && nextHour <= timeEnd && isCovered(bounds.hour, timeStart, nextHour)) {
+      pushCoalesced(time.hour, timeStart, nextHour);
+      timeStart = nextHour;
+    } else if(is5min(timeStart) && next5min <= splitEnd.fiveMin && next5min <= timeEnd && isCovered(bounds.fiveMin, timeStart, next5min)) {
+      pushCoalesced(time.fiveMin, timeStart, next5min);
+      timeStart = next5min;
+    } else if(next5min < timeEnd && bounds.fiveMin && next5min <= bounds.fiveMin.max) {
+      const hopEnd = next5min > timeStart ? next5min : timeEnd;
+      pushCoalesced(time.origin, timeStart, hopEnd);
+      timeStart = hopEnd;
     } else {
-      time.origin.push([timeStart, timeEnd]);
+      pushCoalesced(time.origin, timeStart, timeEnd);
       timeStart = timeEnd;
-      last = 'origin';
     }
     i += 1;
   }
@@ -253,86 +154,84 @@ const splitTime = async (start, end) => {
 const getFlowFromSplitTime = async (serverId, accountId, start, end) => {
   const time = await splitTime(start, end);
   const sum = [];
-  let getFlow;
+  let getFlowFn;
   if(serverId) {
-    let where = { id: serverId };
+    const where = { id: serverId };
     if(accountId) { where.accountId = accountId; }
-    getFlow = (tableName, startTime, endTime) => {
+    getFlowFn = (tableName, startTime, endTime) => {
       return knex(tableName)
       .sum('flow as sumFlow')
       .groupBy('id')
       .select(['id'])
       .where(where)
       .whereBetween('time', [startTime, endTime - 1]).then(success => {
-        if(success[0]) { return success[0].sumFlow; }
+        if(success[0]) { return Number(success[0].sumFlow) || 0; }
         return 0;
       });
     };
   } else {
-    getFlow = (tableName, startTime, endTime) => {
+    getFlowFn = (tableName, startTime, endTime) => {
       const where = {};
       where[`${ tableName }.accountId`] = accountId;
-      let knexQuery = knex(tableName)
+      return knex(tableName)
       .sum('flow as sumFlow')
       .groupBy('accountId')
-      .select(['port']).whereBetween('time', [startTime, endTime - 1])
-      .andWhere(where);
-      return knexQuery.then(success => {
-        if(success[0]) { return success[0].sumFlow; }
+      .select(['accountId'])
+      .whereBetween('time', [startTime, endTime - 1])
+      .andWhere(where)
+      .then(success => {
+        if(success[0]) { return Number(success[0].sumFlow) || 0; }
         return 0;
       });
     };
   }
   time.day.forEach(f => {
-    sum.push(getFlow('saveFlowDay', f[0], f[1]));
+    sum.push(getFlowFn('saveFlowDay', f[0], f[1]));
   });
   time.hour.forEach(f => {
-    sum.push(getFlow('saveFlowHour', f[0], f[1]));
+    sum.push(getFlowFn('saveFlowHour', f[0], f[1]));
   });
   time.fiveMin.forEach(f => {
-    sum.push(getFlow('saveFlow5min', f[0], f[1]));
+    sum.push(getFlowFn('saveFlow5min', f[0], f[1]));
   });
   time.origin.forEach(f => {
-    sum.push(getFlow('saveFlow', f[0], f[1]));
+    sum.push(getFlowFn('saveFlow', f[0], f[1]));
   });
   const result = await Promise.all(sum);
-  return result.length ? result.reduce((a, b) => a + b) : 0;
-  // const random = Math.random().toString().substr(2);
-  // return new Promise((resolve, reject) => {
-  //   sumFlowPromises[random] = resolve;
-  //   child.send(['sumFlow', random, result]);
-  // });
+  return result.length ? result.reduce((a, b) => a + (Number(b) || 0), 0) : 0;
 };
 
 const getFlowFromSplitTimeWithScale = async (serverIds, accountId, start, end) => {
+  if (!serverIds || !serverIds.length) {
+    return [];
+  }
   const time = await splitTime(start, end);
   const sum = [];
-  const getFlow = (tableName, startTime, endTime) => {
+  const getFlowFn = (tableName, startTime, endTime) => {
     const where = {};
     where[`${ tableName }.accountId`] = accountId;
     return knex('server')
     .sum(`${ tableName }.flow as sumFlow`)
-    .groupBy(['server.id', `${ tableName }.accountId`])
+    .groupBy(['server.id', `${ tableName }.accountId`, 'server.scale'])
     .select(['server.id', `${ tableName }.accountId`, 'server.scale'])
-    .leftJoin(tableName, `${ tableName }.id`, 'server.id')
+    .innerJoin(tableName, `${ tableName }.id`, 'server.id')
     .whereBetween(`${ tableName }.time`, [startTime, endTime - 1])
     .whereIn('server.id', serverIds)
     .andWhere(where);
   };
   time.day.forEach(f => {
-    sum.push(getFlow('saveFlowDay', f[0], f[1]));
+    sum.push(getFlowFn('saveFlowDay', f[0], f[1]));
   });
   time.hour.forEach(f => {
-    sum.push(getFlow('saveFlowHour', f[0], f[1]));
+    sum.push(getFlowFn('saveFlowHour', f[0], f[1]));
   });
   time.fiveMin.forEach(f => {
-    sum.push(getFlow('saveFlow5min', f[0], f[1]));
+    sum.push(getFlowFn('saveFlow5min', f[0], f[1]));
   });
   time.origin.forEach(f => {
-    sum.push(getFlow('saveFlow', f[0], f[1]));
+    sum.push(getFlowFn('saveFlow', f[0], f[1]));
   });
-  const result = await Promise.all(sum);
-  return result;
+  return Promise.all(sum);
 };
 
 const getServerFlow = async (serverId, timeArray) => {
@@ -361,9 +260,6 @@ const getServerPortFlow = async (serverId, accountId, timeArray, isMultiServerFl
   return Promise.all(result);
 };
 
-/**
- * 为流量倍率而增加
- */
 const getServerPortFlowWithScale = async (serverId, accountId, timeArray, isMultiServerFlow) => {
   const serverIdFilter = {};
   if(!isMultiServerFlow) {
@@ -380,18 +276,19 @@ const getServerPortFlowWithScale = async (serverId, accountId, timeArray, isMult
   flows.forEach(flo => {
     flo.forEach(f => {
       if(serverObj[f.id]) {
+        const val = Number(f.sumFlow) || 0;
         if(!serverObj[f.id].flow) {
-          serverObj[f.id].flow = f.sumFlow;
+          serverObj[f.id].flow = val;
         } else {
-          serverObj[f.id].flow += f.sumFlow;
+          serverObj[f.id].flow += val;
         }
       }
     });
   });
   let sumFlow = 0;
   for(const s in serverObj) {
-    const flow = serverObj[s].flow || 0;
-    sumFlow += Math.ceil(flow * serverObj[s].scale);
+    const flowVal = Number(serverObj[s].flow) || 0;
+    sumFlow += Math.ceil(flowVal * serverObj[s].scale);
   }
   return [ sumFlow ];
 };
@@ -423,10 +320,8 @@ const getlastConnectTime = async (serverId, accountId) => {
 };
 
 const getUserPortLastConnect = async accountId => {
-  const servers = await knex('server').select();
-  let knexQuery = knex('saveFlow').select(['time']).where({ accountId });
-  let knex5MinQuery = knex('saveFlow5min').select(['time']).where({ accountId });
-  const lastConnectFromSaveFlow = await knexQuery
+  const lastConnectFromSaveFlow = await knex('saveFlow')
+  .select(['time']).where({ accountId })
   .orderBy('time', 'desc').limit(1).then(success => {
     if(success[0]) {
       return success[0].time;
@@ -436,7 +331,7 @@ const getUserPortLastConnect = async accountId => {
   if(lastConnectFromSaveFlow) {
     return { lastConnect: lastConnectFromSaveFlow };
   }
-  return knex5MinQuery
+  return knex('saveFlow5min').select(['time']).where({ accountId })
   .orderBy('time', 'desc').limit(1).then(success => {
     if(success[0]) {
       return { lastConnect: success[0].time };
@@ -449,6 +344,7 @@ const getServerUserFlow = (serverId, timeArray) => {
   const timeStart = timeArray[0];
   const timeEnd = timeArray[1];
   let tableName = 'saveFlow5min';
+  let queryRange = timeArray;
   if(timeArray.length === 2) {
     if(timeEnd - timeStart === 3600 * 1000 && Date.now() - timeEnd >= 15 * 60 * 1000) {
       tableName = 'saveFlowHour';
@@ -459,7 +355,7 @@ const getServerUserFlow = (serverId, timeArray) => {
     if(timeEnd - timeStart === 7 * 24 * 3600 * 1000 && Date.now() - timeEnd >= 3600 * 1000) {
       tableName = 'saveFlowDay';
     }
-    timeArray[1] -= 1;
+    queryRange = [timeStart, timeEnd - 1];
   }
   const where = {};
   where[tableName + '.id'] = +serverId;
@@ -469,16 +365,18 @@ const getServerUserFlow = (serverId, timeArray) => {
     `${ tableName }.accountId`,
     'user.userName',
   ])
-  .groupBy(`${ tableName }.accountId`)
+  .groupBy([`${ tableName }.accountId`, `${ tableName }.port`, 'user.userName'])
   .leftJoin('account_plugin', 'account_plugin.id', `${ tableName }.accountId`)
   .leftJoin('user', 'account_plugin.userId', 'user.id')
-  .where(where).whereBetween(`${ tableName }.time`, timeArray);
+  .where(where).whereBetween(`${ tableName }.time`, queryRange)
+  .then(rows => rows.map(r => ({ ...r, flow: Number(r.flow) || 0 })));
 };
 
 const getAccountServerFlow = (accountId, timeArray) => {
   const timeStart = timeArray[0];
   const timeEnd = timeArray[1];
   let tableName = 'saveFlow5min';
+  let queryRange = timeArray;
   if(timeArray.length === 2) {
     if(timeEnd - timeStart === 3600 * 1000 && Date.now() - timeEnd >= 15 * 60 * 1000) {
       tableName = 'saveFlowHour';
@@ -489,16 +387,18 @@ const getAccountServerFlow = (accountId, timeArray) => {
     if(timeEnd - timeStart === 7 * 24 * 3600 * 1000 && Date.now() - timeEnd >= 3600 * 1000) {
       tableName = 'saveFlowDay';
     }
-    timeArray[1] -= 1;
+    queryRange = [timeStart, timeEnd - 1];
   }
-  return knex(tableName).sum(`${ tableName }.flow as flow`).groupBy(`${ tableName }.id`)
+  return knex(tableName).sum(`${ tableName }.flow as flow`)
+  .groupBy([`${ tableName }.id`, 'server.name'])
   .select([
     'server.name',
   ])
   .leftJoin('server', 'server.id', `${ tableName }.id`)
   .leftJoin('account_plugin', 'account_plugin.id', `${ tableName }.accountId`)
   .where({ 'account_plugin.id': accountId })
-  .whereBetween(`${ tableName }.time`, timeArray);
+  .whereBetween(`${ tableName }.time`, queryRange)
+  .then(rows => rows.map(r => ({ ...r, flow: Number(r.flow) || 0 })));
 };
 
 const getTopFlow = (number, groupId) => {
@@ -507,7 +407,7 @@ const getTopFlow = (number, groupId) => {
   const where = {};
   if(groupId >= 0) { where['user.group'] = groupId; }
   return knex('saveFlow').sum('saveFlow.flow as sumFlow')
-  .groupBy('user.id')
+  .groupBy(['user.id', 'user.username', 'account_plugin.port', 'account_plugin.id'])
   .orderBy('sumFlow', 'desc')
   .limit(number)
   .select([
@@ -518,7 +418,8 @@ const getTopFlow = (number, groupId) => {
   ])
   .leftJoin('account_plugin', 'account_plugin.id', 'saveFlow.accountId')
   .innerJoin('user', 'account_plugin.userId', 'user.id')
-  .whereBetween('saveFlow.time', [startTime, endTime]).where(where);
+  .whereBetween('saveFlow.time', [startTime, endTime]).where(where)
+  .then(rows => rows.map(r => ({ ...r, sumFlow: Number(r.sumFlow) || 0 })));
 };
 
 const cleanAccountFlow = async id => {
@@ -540,6 +441,7 @@ exports.getlastConnectTime = getlastConnectTime;
 exports.getAccountServerFlow = getAccountServerFlow;
 exports.getUserPortLastConnect = getUserPortLastConnect;
 
+exports.splitTime = splitTime;
 exports.getFlowFromSplitTime = getFlowFromSplitTime;
 exports.getFlowFromSplitTimeWithScale = getFlowFromSplitTimeWithScale;
 exports.cleanAccountFlow = cleanAccountFlow;

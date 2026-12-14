@@ -8,10 +8,14 @@ exports.getOneUser = async (req, res) => {
   try {
     const userId = +req.params.userId;
     const userInfo = await user.getOne(userId);
-    const userAccount = await account.getAccount();
-    userInfo.account = userAccount.filter(f => {
-      return f.userId === +userId;
-    });
+    if(!userInfo) {
+      return res.status(404).end();
+    }
+    if(req.adminInfo.id !== 1 && userInfo.group !== req.adminInfo.group) {
+      return res.status(403).end();
+    }
+    const group = req.adminInfo.id === 1 ? -1 : req.adminInfo.group;
+    userInfo.account = await account.getAccount({ userId, group });
     const ref = await refUser.getRefSourceUser(userId);
     userInfo.ref = ref;
     return res.send(userInfo);
@@ -22,7 +26,10 @@ exports.getOneUser = async (req, res) => {
 };
 
 exports.getOneAdmin = (req, res) => {
-  const userId = req.params.userId;
+  if(req.adminInfo.id !== 1) {
+    return res.status(403).end();
+  }
+  const userId = +req.params.userId;
   user.getOneAdmin(userId).then(success => {
     return res.send(success);
   }).catch(err => {
@@ -66,7 +73,7 @@ exports.getUsers = async (req, res) => {
 };
 
 exports.addUser = (req, res) => {
-  req.checkBody('email', 'Invalid email').notEmpty();
+  req.checkBody('email', 'Invalid email').isEmail();
   req.checkBody('password', 'Invalid password').notEmpty();
   req.checkBody('type', 'Invalid type').isIn(['normal', 'admin']);
   req.getValidationResult().then(result => {
@@ -92,13 +99,20 @@ exports.addUser = (req, res) => {
   });
 };
 
-exports.editUserComment = (req, res) => {
-  const userId = +req.params.userId;
-  const comment = req.body.comment;
-  user.edit({ id: userId }, { comment }).then(success => {
+exports.editUserComment = async (req, res) => {
+  try {
+    const userId = +req.params.userId;
+    const comment = req.body.comment;
+    if(req.adminInfo.id !== 1) {
+      const userInfo = await user.getOne(userId);
+      if(!userInfo || userInfo.group !== req.adminInfo.group) {
+        return res.status(403).end();
+      }
+    }
+    await user.edit({ id: userId }, { comment });
     res.send('success');
-  }).catch(err => {
+  } catch(err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };

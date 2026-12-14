@@ -4,6 +4,7 @@ const logger = log4js.getLogger('email');
 const nodemailer = require('nodemailer');
 const FormData = require('form-data');
 const axios = require('axios');
+const crypto = require('crypto');
 const config = appRequire('services/config').all();
 const knex = appRequire('init/knex').knex;
 const isInBlackList = appRequire('plugins/email/blackList').isInBlackList;
@@ -25,6 +26,7 @@ if(config.plugins.email.type === 'smtp') {
     },
     tls: {
       rejectUnauthorized: !config.plugins.email.allowUnauthorizedTls,
+      minVersion: 'TLSv1.2',
     },
     proxy: config.plugins.email.proxy || '',
   };
@@ -170,7 +172,7 @@ const sendCode = async (to, subject = 'subject', text, options = {}) => {
     if(findEmail.length > 0) {
       return findEmail[0].remark;
     }
-    const code = Math.random().toString().substr(2, 6);
+    const code = String(crypto.randomInt(100000, 1000000));
     if(text.indexOf('${code}') >= 0) {
       text = text.replace(/\$\{code\}/g, '[ ' + code + ' ]');
     } else {
@@ -195,12 +197,15 @@ const checkCode = async (email, code) => {
   logger.info(`[${ email }] Check code: ${ code }`);
   const sendEmailTime = 10;
   try {
-    const findEmail = await knex('email').select(['remark']).where({
+    const now = Date.now();
+    const updated = await knex('email').where({
       to: email,
-      remark: code,
+      remark: String(code || ''),
       type: 'code',
-    }).whereBetween('time', [Date.now() - sendEmailTime * 60 * 1000, Date.now()]);
-    if(findEmail.length === 0) {
+    }).whereBetween('time', [now - sendEmailTime * 60 * 1000, now]).update({
+      type: 'code_used',
+    });
+    if(!updated) {
       throw new Error('Email or code not found');
     }
   } catch(err) {
@@ -213,13 +218,25 @@ const checkCodeFromTelegram = async (telegramId, code) => {
   logger.info(`Telegram[${ telegramId }] Check code: ${ code }`);
   const sendEmailTime = 10;
   try {
+    const now = Date.now();
     const findEmail = await knex('email').where({
       telegramId,
-      remark: code,
+      remark: String(code || ''),
       type: 'code',
-    }).whereBetween('time', [Date.now() - sendEmailTime * 60 * 1000, Date.now()]);
+    }).whereBetween('time', [now - sendEmailTime * 60 * 1000, now]);
     if(findEmail.length === 0) {
       throw new Error('Email or code not found');
+    }
+    const consumed = await knex('email').where({
+      telegramId,
+      remark: String(code || ''),
+      type: 'code',
+      time: findEmail[0].time,
+    }).update({
+      type: 'code_used',
+    });
+    if(!consumed) {
+      throw new Error('Email or code already used');
     }
     return findEmail[0];
   } catch(err) {

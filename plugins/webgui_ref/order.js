@@ -1,8 +1,9 @@
 const knex = appRequire('init/knex').knex;
 const moment = require('moment');
+const crypto = require('crypto');
 
 const newOrderId = () => {
-  return moment().format('YYYYMMDDHHmmss') + Math.random().toString().substr(2, 6);
+  return moment().format('YYYYMMDDHHmmss') + String(crypto.randomInt(100000, 1000000));
 };
 
 const newOrder = async data => {
@@ -75,10 +76,21 @@ const orderListAndPaging = async (options = {}) => {
   }
 
   count = await count.count('orderId as count').then(success => success[0].count);
-  orders = await orders.orderBy(
-    sort.split('_').slice(0, sort.split('_').length - 1).join('_'),
-    sort.split('_')[sort.split('_').length - 1]
-  ).limit(pageSize).offset((page - 1) * pageSize);
+  const allowedSortCols = [
+    'webgui_ref_time.orderId',
+    'webgui_ref_time.refTime',
+    'webgui_ref_time.status',
+    'webgui_ref_time.createTime',
+    'user.username',
+    'account_plugin.port',
+  ];
+  const sortStr = String(sort || 'webgui_ref_time.createTime_desc');
+  const lastUnderscore = sortStr.lastIndexOf('_');
+  const rawCol = lastUnderscore > 0 ? sortStr.slice(0, lastUnderscore) : 'webgui_ref_time.createTime';
+  const rawDir = lastUnderscore > 0 ? sortStr.slice(lastUnderscore + 1).toLowerCase() : 'desc';
+  const sortCol = allowedSortCols.includes(rawCol) ? rawCol : 'webgui_ref_time.createTime';
+  const sortDir = rawDir === 'asc' ? 'asc' : 'desc';
+  orders = await orders.orderBy(sortCol, sortDir).limit(pageSize).offset((page - 1) * pageSize);
   const maxPage = Math.ceil(count / pageSize);
   return {
     total: count,

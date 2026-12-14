@@ -3,12 +3,13 @@ const logger = log4js.getLogger('system');
 
 const config = appRequire('services/config').all();
 
+const crypto = require('crypto');
 const spawn = require('child_process').spawn;
 
 const run = async () => {
   let runParams = config.runShadowsocks;
   let type = 'libev';
-  let method = 'aes-256-cfb';
+  let method = 'aes-256-gcm';
   if(!runParams) {
     return;
   }
@@ -25,7 +26,7 @@ const run = async () => {
   let shadowsocks;
   if(runParams.includes('python')) {
     type = 'python';
-    const tempPassword = 'qwerASDF' + Math.random().toString().substr(2, 8);
+    const tempPassword = crypto.randomBytes(8).toString('hex');
     // there is no SIP003 support in the python port, so just ignore the pluginOptions
     shadowsocks = spawn('ssserver', ['-m', method, '-p', '65535', '-k', tempPassword, '--manager-address', config.shadowsocks.address]);
   } else if(runParams.includes('rust')) {

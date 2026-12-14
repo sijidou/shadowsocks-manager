@@ -14,7 +14,14 @@ exports.getNotice = async (req, res) => {
     ])
     .innerJoin('notice_group', 'notice.id', 'notice_group.noticeId')
     .where('notice.group', '>', 0)
-    .groupBy('notice.id');
+    .groupBy([
+      'notice.id',
+      'notice.title',
+      'notice.content',
+      'notice.time',
+      'notice.group',
+      'notice.autopop',
+    ]);
     const notices = [...noticesWithoutGroup, ...noticesWithGroup ].map(m => {
       if(m.group) {
         m.groupIds = m.groupIds.split(',').map(m => +m);

@@ -9,7 +9,13 @@ const getRefCode = async () => {
   ])
   .leftJoin('webgui_ref', 'webgui_ref_code.id', 'webgui_ref.codeId')
   .leftJoin('user', 'webgui_ref_code.sourceUserId', 'user.id')
-  .groupBy('webgui_ref_code.id')
+  .groupBy([
+    'webgui_ref_code.id',
+    'webgui_ref_code.code',
+    'user.email',
+    'webgui_ref_code.maxUser',
+    'webgui_ref_code.time',
+  ])
   .orderBy('webgui_ref_code.time', 'DESC');
   return code;
 };
@@ -36,7 +42,14 @@ const getRefCodeAndPaging = async opt => {
   .leftJoin('webgui_ref', 'webgui_ref_code.id', 'webgui_ref.codeId')
   .leftJoin('user', 'webgui_ref_code.sourceUserId', 'user.id')
   .whereNotNull('user.id')
-  .groupBy('webgui_ref_code.id');
+  .groupBy([
+    'webgui_ref_code.id',
+    'webgui_ref_code.code',
+    'user.email',
+    'webgui_ref_code.visit',
+    'webgui_ref_code.maxUser',
+    'webgui_ref_code.time',
+  ]);
 
   if(search) {
     count = count.where('webgui_ref_code.code', 'like', `%${ search }%`);
@@ -119,7 +132,13 @@ const getOneRefCode = async id => {
   ])
   .leftJoin('webgui_ref', 'webgui_ref_code.id', 'webgui_ref.codeId')
   .leftJoin('user', 'webgui_ref_code.sourceUserId', 'user.id')
-  .groupBy('webgui_ref_code.id')
+  .groupBy([
+    'webgui_ref_code.id',
+    'webgui_ref_code.code',
+    'user.email',
+    'webgui_ref_code.visit',
+    'webgui_ref_code.maxUser',
+  ])
   .where({ 'webgui_ref_code.id': id }).then(s => s[0]);
   if(!code) { return Promise.reject('refCode not found'); }
   return code;

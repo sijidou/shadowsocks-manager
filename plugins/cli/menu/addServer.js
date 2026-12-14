@@ -1,7 +1,9 @@
 'use strict';
 
 const flowSaverServer = appRequire('plugins/flowSaver/server');
-const inquirer = require('inquirer');
+const managerProtocol = appRequire('init/managerProtocol');
+const inquirerMod = require('inquirer');
+const inquirer = inquirerMod.default || inquirerMod;
 
 const menu = [
   {
@@ -42,21 +44,39 @@ const menu = [
   }, {
     type: 'input',
     name: 'password',
-    message: 'Enter password:',
+    message: 'Enter password (>= 16 chars recommended):',
+    default: () => managerProtocol.generateStrongPassword(24),
     validate: function (value) {
-      if(value === '') {
-        return 'You can not set an empty password.';
-      } else {
-        return true;
+      if(!value || String(value).length < 6) {
+        return 'Password must be at least 6 characters.';
       }
+      return true;
     },
+  }, {
+    type: 'input',
+    name: 'method',
+    message: 'Enter cipher method (e.g. 2022-blake3-aes-256-gcm, aes-256-gcm):',
+    default: '2022-blake3-aes-256-gcm',
+  }, {
+    type: 'list',
+    name: 'hostMode',
+    message: 'Select host mode:',
+    choices: ['auto', 'ipv6', 'domain'],
+    default: 'auto',
   }
 ];
 
 const add = async () => {
   try {
     const addServer = await inquirer.prompt(menu);
-    await flowSaverServer.add(addServer.name, addServer.host, +addServer.port, addServer.password);
+    await flowSaverServer.add({
+      name: addServer.name,
+      host: addServer.host,
+      port: +addServer.port,
+      password: addServer.password,
+      method: addServer.method || 'aes-256-gcm',
+      hostMode: addServer.hostMode || 'auto',
+    });
     return;
   } catch(err) {
     console.log(err);

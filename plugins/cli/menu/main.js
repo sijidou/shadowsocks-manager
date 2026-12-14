@@ -3,7 +3,8 @@
 const _ = require('lodash');
 const config = appRequire('services/config').all();
 const isFlowSaverUse = _.get(config, 'plugins.flowSaver.use');
-const inquirer = require('inquirer');
+const inquirerMod = require('inquirer');
+const inquirer = inquirerMod.default || inquirerMod;
 const listPort = appRequire('plugins/cli/menu/listPort');
 const addPort = appRequire('plugins/cli/menu/addPort');
 const listServer = appRequire('plugins/cli/menu/listServer');

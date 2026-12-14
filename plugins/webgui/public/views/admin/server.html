@@ -14,7 +14,7 @@
                             </span>
                             <span><span style="color: #999;">{{ online[server.id] }}</span></span>
                         </span>
-                        <span class="md-subhead">{{server.host.split(':')[0]}}:{{server.port}}</span>
+                        <span class="md-subhead">{{server.host | formatHost:server.hostMode}}:{{server.port}}</span>
                     </div>
                 </md-card-header-text>
             </md-card-header>

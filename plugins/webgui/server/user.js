@@ -22,6 +22,8 @@ const accountFlow = appRequire('plugins/account/accountFlow');
 const webguiTag = appRequire('plugins/webgui_tag');
 const alipay = appRequire('plugins/alipay/index');
 const webguiFreeAccount = appRequire('plugins/webgui_free_account/index');
+const ciphers = appRequire('init/ciphers');
+const netUtils = appRequire('init/netUtils');
 
 exports.getAccount = async (req, res) => {
   try {
@@ -34,75 +36,82 @@ exports.getAccount = async (req, res) => {
       const result = JSON.parse(success[0].value);
       return !!result.showAccountOrderName;
     });
-    for(const account of accounts) {
-      account.data = JSON.parse(account.data);
-      if (account.type >= 2 && account.type <= 5) {
+    const onlines = await accountPlugin.getOnlineAccount();
+    const allServers = await knex('server').select(['id', 'type', 'method']);
+    const tagsByServerId = {};
+    await Promise.all(allServers.map(async s => {
+      tagsByServerId[s.id] = await webguiTag.getTags('server', s.id);
+    }));
+    const shadowsocksServers = allServers.filter(s => s.type === 'Shadowsocks').map(s => ({ ...s, tags: tagsByServerId[s.id] || [] }));
+    const wireguardServers = allServers.filter(s => s.type === 'WireGuard').map(s => ({ ...s, tags: tagsByServerId[s.id] || [] }));
+    const trojanServers = allServers.filter(s => s.type === 'Trojan').map(s => ({ ...s, tags: tagsByServerId[s.id] || [] }));
+    for(const acc of accounts) {
+      acc.data = JSON.parse(acc.data);
+      if (acc.type >= 2 && acc.type <= 5) {
         const time = {
           '2': 7 * 24 * 3600000,
           '3': 30 * 24 * 3600000,
           '4': 24 * 3600000,
           '5': 3600000,
         };
-        account.data.expire = account.data.create + account.data.limit * time[account.type];
-        account.data.from = account.data.create;
-        account.data.to = account.data.create + time[account.type];
-        while (account.data.to <= Date.now()) {
-          account.data.from = account.data.to;
-          account.data.to = account.data.from + time[account.type];
+        acc.data.expire = acc.data.create + acc.data.limit * time[acc.type];
+        acc.data.from = acc.data.create;
+        acc.data.to = acc.data.create + time[acc.type];
+        while (acc.data.to <= Date.now()) {
+          acc.data.from = acc.data.to;
+          acc.data.to = acc.data.from + time[acc.type];
         }
-        account.data.flowPack = await flowPack.getFlowPack(account.id, account.data.from, account.data.to);
+        acc.data.flowPack = await flowPack.getFlowPack(acc.id, acc.data.from, acc.data.to);
       }
-      account.server = account.server ? JSON.parse(account.server) : account.server;
-      account.publicKey = '';
-      account.privateKey = '';
-      if(account.key) {
-        if(account.key.includes(':')) {
-          account.publicKey = account.key.split(':')[0];
-          account.privateKey = account.key.split(':')[1];
+      acc.server = acc.server ? JSON.parse(acc.server) : acc.server;
+      acc.publicKey = '';
+      acc.privateKey = '';
+      if(acc.key) {
+        if(acc.key.includes(':')) {
+          acc.publicKey = acc.key.split(':')[0];
+          acc.privateKey = acc.key.split(':')[1];
         } else {
-          account.publicKey = account.key;
+          acc.publicKey = acc.key;
         }
       }
-      await accountFlow.edit(account.id);
+      await accountFlow.edit(acc.id);
 
-      const onlines = await accountPlugin.getOnlineAccount();
-      const shadowsocksServers = await knex('server').select(['id']).where({ type: 'Shadowsocks' });
-      const wireguardServers = await knex('server').select(['id']).where({ type: 'WireGuard' });
-      const trojanServers = await knex('server').select(['id']).where({ type: 'Trojan' });
-      for(const server of shadowsocksServers) {
-        const serverTags = await webguiTag.getTags('server', server.id);
-        server.tags = serverTags;
+      const allowedSsServers = shadowsocksServers.filter(s => !acc.server || acc.server.includes(s.id));
+      const checkSs = allowedSsServers.length ? allowedSsServers : shadowsocksServers;
+      if(checkSs.length) {
+        const statuses = checkSs.map(s => ciphers.resolveEffectiveMethod(acc, s, ciphers.DEFAULT_FALLBACK_METHOD));
+        acc.effectiveMethod = statuses[0].method;
+        acc.needsUpgrade = statuses.some(st => st.needsUpgrade);
+        acc.isFallback = statuses.some(st => st.isFallback);
+      } else {
+        const st = ciphers.resolveEffectiveMethod(acc, null, ciphers.DEFAULT_FALLBACK_METHOD);
+        acc.effectiveMethod = st.method;
+        acc.needsUpgrade = st.needsUpgrade;
+        acc.isFallback = st.isFallback;
       }
-      for(const server of wireguardServers) {
-        const serverTags = await webguiTag.getTags('server', server.id);
-        server.tags = serverTags;
-      }
-      for(const server of trojanServers) {
-        const serverTags = await webguiTag.getTags('server', server.id);
-        server.tags = serverTags;
-      }
+
       const getIdleServer = servers => {
         return servers.filter(server => {
           if(server.tags.includes('#hide') || server.tags.includes('#_hide')) {
             return false;
           }
-          if(account.server) {
-            return account.server.includes(server.id);
+          if(acc.server) {
+            return acc.server.includes(server.id);
           }
           return true;
         }).sort((a, b) => {
-          return (onlines[a.id] || 0)  - (onlines[b.id] || 0);
+          return (onlines[a.id] || 0) - (onlines[b.id] || 0);
         })[0];
       };
       if(getIdleServer(shadowsocksServers)) {
-        account.idle = getIdleServer(shadowsocksServers).id;
+        acc.idle = getIdleServer(shadowsocksServers).id;
       } else if(getIdleServer(wireguardServers)) {
-        account.idle = getIdleServer(wireguardServers).id;
+        acc.idle = getIdleServer(wireguardServers).id;
       } else if(getIdleServer(trojanServers)) {
-        account.idle = getIdleServer(trojanServers).id;
+        acc.idle = getIdleServer(trojanServers).id;
       }
       if(!showAccountOrderName) {
-        delete account.orderName;
+        delete acc.orderName;
       }
     }
     res.send(accounts);
@@ -116,19 +125,18 @@ exports.getAccountUsage = async (req, res) => {
   try {
     const userId = req.session.user;
     const accounts = await account.getAccount({ userId });
-    // const servers = await knex('server').where({}).then(s => s.map(m => m.id));
-    webguiFreeAccount.setAccount(userId);
+    webguiFreeAccount.setAccount(userId).catch(() => {});
     const day = [
-      moment().hour(0).minute(0).second(0).millisecond(0).toDate().valueOf(),
-      moment().hour(24).minute(0).second(0).millisecond(0).toDate().valueOf(),
+      moment().startOf('day').valueOf(),
+      moment().add(1, 'day').startOf('day').valueOf(),
     ];
     const week = [
-      moment().day(0).hour(0).minute(0).second(0).millisecond(0).toDate().valueOf(),
-      moment().day(7).hour(0).minute(0).second(0).millisecond(0).toDate().valueOf(),
+      moment().startOf('week').valueOf(),
+      moment().add(1, 'week').startOf('week').valueOf(),
     ];
     const month = [
-      moment().date(0).hour(0).minute(0).second(0).millisecond(0).toDate().valueOf(),
-      moment().date(31).hour(0).minute(0).second(0).millisecond(0).toDate().valueOf(),
+      moment().startOf('month').valueOf(),
+      moment().add(1, 'month').startOf('month').valueOf(),
     ];
     const dayFlow = await Promise.all(accounts.map(m => {
       return flow.getServerPortFlowWithScale(null, m.id, day, true).then(s => s[0]);
@@ -150,7 +158,7 @@ exports.getOneAccount = async (req, res) => {
   try {
     const userId = req.session.user;
     const accountId = +req.params.accountId;
-    const accountInfo = account.getAccount({ id: accountId, userId }).then(s => s[0]);
+    const accountInfo = await account.getAccount({ id: accountId, userId }).then(s => s[0]);
     if(!accountInfo) { return Promise.reject('account not found'); }
     if (accountInfo.type >= 2 && accountInfo.type <= 5) {
       accountInfo.data = JSON.parse(accountInfo.data);
@@ -180,18 +188,14 @@ exports.getOneAccount = async (req, res) => {
 exports.getServers = async (req, res) => {
   try {
     const userId = req.session.user;
-    const serverAliasFilter = servers => {
-      return servers.map(server => {
-        if(server.host.indexOf(':') >= 0) {
-          const hosts = server.host.split(':');
-          const number = Math.ceil(Math.random() * (hosts.length - 1));
-          server.host = hosts[number];
-        }
-        return server;
-      });
-    };
-    let servers = await knex('server').select(['id', 'type' ,'host', 'name', 'method', 'scale', 'comment', 'shift', 'key', 'net', 'wgPort', 'tjPort']).orderBy('name');
-    servers = serverAliasFilter(servers);
+    let servers = await knex('server').select([
+      'id', 'type', 'host', 'hostMode', 'clientHost', 'name', 'method',
+      'scale', 'comment', 'shift', 'key', 'net', 'wgPort', 'tjPort',
+    ]).orderBy('name');
+    servers = servers.map(server => ({
+      ...server,
+      host: netUtils.pickClientHost(server),
+    }));
     let accounts = await account.getAccount({
       userId,
     });
@@ -202,8 +206,9 @@ exports.getServers = async (req, res) => {
     if (!accounts.length) {
       return res.send([]);
     }
-    const isAll = accounts.some(account => {
-      if (!account.server) { return true; }
+    const isAll = accounts.some(acc => {
+      if (!acc.server) { return true; }
+      return false;
     });
     const showAllServer = await knex('webguiSetting').select().where({
       key: 'account',
@@ -213,9 +218,9 @@ exports.getServers = async (req, res) => {
       return result.showAllServer;
     });
     if (!isAll && !showAllServer) {
-      let accountArray = [];
-      accounts.forEach(account => {
-        account.server.forEach(s => {
+      const accountArray = [];
+      accounts.forEach(acc => {
+        (acc.server || []).forEach(s => {
           if (!accountArray.includes(s)) {
             accountArray.push(s);
           }
@@ -224,12 +229,12 @@ exports.getServers = async (req, res) => {
       servers = servers.filter(f => accountArray.includes(f.id));
     }
     const serverTags = {};
-    for(server of servers) {
+    await Promise.all(servers.map(async server => {
       const tags = await webguiTag.getTags('server', server.id);
       if(tags.length) {
         serverTags[server.id] = tags;
       }
-    }
+    }));
     res.send(servers.filter(server => {
       if(serverTags[server.id] && (serverTags[server.id].includes('#hide') || serverTags[server.id].includes('#_hide'))) {
         return false;
@@ -245,34 +250,36 @@ exports.getServers = async (req, res) => {
 exports.getServerPortFlow = (req, res) => {
   const serverId = +req.params.serverId;
   const accountId = +req.params.accountId;
-  let account = null;
+  const userId = req.session.user;
+  let accountInfo = null;
   knex('account_plugin').select().where({
     id: accountId,
+    userId,
   }).then(success => {
     if (!success.length) {
       return Promise.reject('account not found');
     }
-    account = success[0];
-    account.data = JSON.parse(account.data);
+    accountInfo = success[0];
+    accountInfo.data = JSON.parse(accountInfo.data);
     const time = {
       '2': 7 * 24 * 3600000,
       '3': 30 * 24 * 3600000,
       '4': 24 * 3600000,
       '5': 3600000,
     };
-    if (account.type >= 2 && account.type <= 5) {
-      const timeArray = [account.data.create, account.data.create + time[account.type]];
-      if (account.data.create <= Date.now()) {
+    if (accountInfo.type >= 2 && accountInfo.type <= 5) {
+      const timeArray = [accountInfo.data.create, accountInfo.data.create + time[accountInfo.type]];
+      if (accountInfo.data.create <= Date.now()) {
         let i = 0;
-        while (account.data.create + i * time[account.type] <= Date.now()) {
-          timeArray[0] = account.data.create + i * time[account.type];
-          timeArray[1] = account.data.create + (i + 1) * time[account.type];
+        while (accountInfo.data.create + i * time[accountInfo.type] <= Date.now()) {
+          timeArray[0] = accountInfo.data.create + i * time[accountInfo.type];
+          timeArray[1] = accountInfo.data.create + (i + 1) * time[accountInfo.type];
           i++;
         }
       }
-      return flow.getServerPortFlowWithScale(serverId, accountId, timeArray, account.multiServerFlow);
-    } else if(account.type === 1) {
-      return flow.getServerPortFlowWithScale(serverId, accountId, [Date.now() - 24 * 60 * 60 * 1000 * 365 * 3, Date.now()], account.multiServerFlow);
+      return flow.getServerPortFlowWithScale(serverId, accountId, timeArray, accountInfo.multiServerFlow);
+    } else if(accountInfo.type === 1) {
+      return flow.getServerPortFlowWithScale(serverId, accountId, [Date.now() - 24 * 60 * 60 * 1000 * 365 * 3, Date.now()], accountInfo.multiServerFlow);
     } else {
       return [0];
     }
@@ -284,47 +291,96 @@ exports.getServerPortFlow = (req, res) => {
   });
 };
 
-exports.getServerPortLastConnect = (req, res) => {
-  const serverId = +req.params.serverId;
-  const accountId = +req.params.accountId;
-  flow.getlastConnectTime(serverId, accountId)
-    .then(success => {
-      res.send(success);
-    }).catch(err => {
-      console.log(err);
-      res.status(403).end();
-    });
-};
-
-exports.changeShadowsocksPassword = (req, res) => {
-  const accountId = +req.params.accountId;
-  let password = req.body.password;
-  if (!password) { return res.status(403).end(); }
-  if (password.length > 20) { password = password.substr(0, 20); }
-  const isUserHasTheAccount = (accountId) => {
-    return account.getAccount({ userId: req.session.user, id: accountId }).then(success => {
-      if (success.length) {
-        return;
-      }
-      return Promise.reject();
-    });
-  };
-  isUserHasTheAccount(accountId).then(() => {
-    return account.changePassword(accountId, password);
-  }).then(() => {
-    res.send('success');
-  }).catch(err => {
+exports.getServerPortLastConnect = async (req, res) => {
+  try {
+    const serverId = +req.params.serverId;
+    const accountId = +req.params.accountId;
+    const userId = req.session.user;
+    const own = await knex('account_plugin').where({ id: accountId, userId }).first();
+    if (!own) {
+      return res.status(403).end();
+    }
+    const success = await flow.getlastConnectTime(serverId, accountId);
+    res.send(success);
+  } catch (err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
+};
+
+exports.changeShadowsocksPassword = async (req, res) => {
+  try {
+    const accountId = +req.params.accountId;
+    const userId = req.session.user;
+    const password = req.body.password;
+    const method = req.body.method;
+    if (!password || typeof password !== 'string' || password.length > 128) {
+      return res.status(400).end();
+    }
+    const own = await account.getAccount({ userId, id: accountId });
+    if (!own.length) {
+      return res.status(403).end();
+    }
+    await account.changePassword(accountId, password, method);
+    res.send('success');
+  } catch (err) {
+    console.log(err);
+    res.status(400).send(typeof err === 'string' ? err : 'error');
+  }
+};
+
+exports.upgradeAccountEncryption = async (req, res) => {
+  try {
+    const accountId = +req.params.accountId;
+    const userId = req.session.user;
+    const own = await account.getAccount({ userId, id: accountId });
+    if (!own.length) {
+      return res.status(403).end();
+    }
+    const result = await account.upgradeAccountEncryption(accountId, {
+      method: req.body.method,
+      password: req.body.password,
+      mode: req.body.mode,
+      regenerate: !!req.body.regenerate,
+    });
+    res.send(result);
+  } catch (err) {
+    console.log(err);
+    res.status(400).send(typeof err === 'string' ? err : 'upgrade failed');
+  }
+};
+
+exports.upgradeAllAccountsEncryption = async (req, res) => {
+  try {
+    const userId = req.session.user;
+    const accounts = await account.getAccount({ userId });
+    const upgraded = [];
+    for (const acc of accounts) {
+      const result = await account.upgradeAccountEncryption(acc.id, {
+        method: req.body.method,
+        mode: req.body.mode,
+        regenerate: !!req.body.regenerate,
+      });
+      upgraded.push(result);
+    }
+    res.send({ upgraded });
+  } catch (err) {
+    console.log(err);
+    res.status(400).send(typeof err === 'string' ? err : 'upgrade failed');
+  }
 };
 
 exports.createOrder = async (req, res) => {
   try {
     const userId = req.session.user;
-    const accountId = req.body.accountId;
+    const accountId = req.body.accountId ? +req.body.accountId : null;
     const orderId = req.body.orderId;
-
+    if (accountId) {
+      const own = await knex('account_plugin').where({ id: accountId, userId }).first();
+      if (!own) {
+        return res.status(403).end();
+      }
+    }
     const alipayOrder = await alipay.createOrder(userId, accountId, orderId);
     return res.send(alipayOrder);
   } catch(err) {
@@ -369,8 +425,11 @@ exports.getPrice = async (req, res) => {
       return expire <= Date.now();
     };
     if(accountId) {
+      accountInfo = await knex('account_plugin').where({ id: accountId, userId: req.session.user }).then(s => s[0]);
+      if(!accountInfo) {
+        return res.status(403).end();
+      }
       orderInfo = await orderPlugin.getOneOrderByAccountId(accountId);
-      accountInfo = await knex('account_plugin').where({ id: accountId }).then(s => s[0]);
       if(orderInfo && !orderInfo.changeOrderType) {
         changeOrderTypeId = orderInfo.id;
       }
@@ -421,7 +480,14 @@ exports.getNotice = async (req, res) => {
     .innerJoin('user', 'user.group', 'notice_group.groupId')
     .where('notice.group', '>', 0)
     .where({ 'user.id': userId })
-    .groupBy('notice.id');
+    .groupBy([
+      'notice.id',
+      'notice.title',
+      'notice.content',
+      'notice.time',
+      'notice.group',
+      'notice.autopop',
+    ]);
     const notices = [...noticesWithoutGroup, ...noticesWithGroup ].sort((a, b) => b.time - a.time);
     return res.send(notices);
   } catch (err) {
@@ -458,8 +524,14 @@ const paypal = appRequire('plugins/paypal/index');
 exports.createPaypalOrder = async (req, res) => {
   try {
     const userId = req.session.user;
-    const accountId = req.body.accountId;
+    const accountId = req.body.accountId ? +req.body.accountId : null;
     const orderId = req.body.orderId;
+    if(accountId) {
+      const own = await knex('account_plugin').where({ id: accountId, userId }).first();
+      if(!own) {
+        return res.status(403).end();
+      }
+    }
     const paypalOrder = await paypal.createOrder(userId, accountId, orderId);
     return res.send(paypalOrder);
   } catch(err) {
@@ -473,7 +545,7 @@ exports.executePaypalOrder = (req, res) => {
     .then(success => {
       res.send(success);
     })
-    .catch(error => {
+    .catch(() => {
       res.status(403).end();
     });
 };
@@ -490,7 +562,7 @@ exports.changePassword = (req, res) => {
     return res.status(403).end();
   }
   const userId = req.session.user;
-  user.changePassword(userId, oldPassword, newPassword).then(success => {
+  user.changePassword(userId, oldPassword, newPassword).then(() => {
     res.send('success');
   }).catch(err => {
     console.log(err);
@@ -512,7 +584,7 @@ exports.getTelegramCode = (req, res) => {
 exports.unbindTelegram = (req, res) => {
   const telegramUser = appRequire('plugins/webgui_telegram/user');
   const userId = req.session.user;
-  telegramUser.unbindUser(userId).then(success => {
+  telegramUser.unbindUser(userId).then(() => {
     res.send('success');
   }).catch(err => {
     console.log(err);
@@ -529,25 +601,31 @@ exports.payByGiftCard = async (req, res) => {
     return;
   }
   try {
+    if(accountId) {
+      const own = await knex('account_plugin').where({ id: accountId, userId }).first();
+      if(!own) {
+        return res.status(403).end();
+      }
+    }
     const checkGiftcardType = async () => {
       let accountInfo;
       let changeOrderTypeId = 0;
       let orderInfo;
-      const isExpired = account => {
-        if(!account) { return true; }
-        const accountData = JSON.parse(account.data);
+      const isExpired = acc => {
+        if(!acc) { return true; }
+        const accountData = JSON.parse(acc.data);
         const time = {
           '2': 7 * 24 * 3600000,
           '3': 30 * 24 * 3600000,
           '4': 24 * 3600000,
           '5': 3600000,
         };
-        const expire = accountData.create + time[account.type] * accountData.limit;
+        const expire = accountData.create + time[acc.type] * accountData.limit;
         return expire <= Date.now();
       };
       if(accountId) {
         orderInfo = await orderPlugin.getOneOrderByAccountId(accountId);
-        accountInfo = await knex('account_plugin').where({ id: accountId }).then(s => s[0]);
+        accountInfo = await knex('account_plugin').where({ id: accountId, userId }).then(s => s[0]);
         if(orderInfo && !orderInfo.changeOrderType) {
           changeOrderTypeId = orderInfo.id;
         }
@@ -575,54 +653,17 @@ exports.payByGiftCard = async (req, res) => {
           return (f.id === changeOrderTypeId || f.baseId === changeOrderTypeId);
         });
       }
-      // return res.send(currentOrder.length ? currentOrder : orders);
       const giftCardInfo = await knex('giftcard').where({ password }).then(s => s[0]);
+      if(!giftCardInfo) {
+        return false;
+      }
       const validTypes = currentOrder.length ? currentOrder.map(m => m.id) : orders.map(m => m.id);
       return validTypes.indexOf(giftCardInfo.orderType) < 0;
-
-      // if(!accountId) { return false; }
-      // const orderInfo = await orderPlugin.getOneOrderByAccountId(accountId);
-      // if(!orderInfo || orderInfo.changeOrderType) { return false; }
-      // const changeOrderTypeId = orderInfo.id;
-      // const accountInfo = await knex('account_plugin').where({ id: accountId }).then(s => s[0]);
-      // const groupId = req.userInfo.group;
-      // let orders = await orderPlugin.getOrders();
-      // const groupSetting = await groupPlugin.getOneGroup(groupId);
-      // if(groupSetting.order) {
-      //   orders = orders.filter(f => {
-      //     return JSON.parse(groupSetting.order).indexOf(f.id) >= 0;
-      //   });
-      // }
-      // let currentOrder = [];
-      // const isExpired = account => {
-      //   if(!account) { return true; }
-      //   const accountData = JSON.parse(account.data);
-      //   const time = {
-      //     '2': 7 * 24 * 3600000,
-      //     '3': 30 * 24 * 3600000,
-      //     '4': 24 * 3600000,
-      //     '5': 3600000,
-      //   };
-      //   const expire = accountData.create + time[account.type] * accountData.limit;
-      //   return expire <= Date.now();
-      // };
-      // if(changeOrderTypeId && !isExpired(accountInfo)) {
-      //   currentOrder = orders.filter(f => {
-      //     return f.id === changeOrderTypeId;
-      //   });
-      // }
-      // const giftCardInfo = await knex('giftcard').where({ password }).then(s => s[0]);
-      // if(currentOrder.length && giftCardInfo) {
-      //   if(giftCardInfo.orderType !== currentOrder[0].id) {
-      //     return true;
-      //   }
-      // }
-      // return false;
     };
-    
+
     if(await checkGiftcardType()) {
       return res.send({ success: false, message: '充值码类型错误' });
-    };
+    }
     const result = await giftcard.processOrder(userId, accountId, password);
     res.send(result);
   } catch (err) {
@@ -658,24 +699,27 @@ exports.getAccountSubscribe = async (req, res) => {
   try {
     const userId = req.session.user;
     const accountId = +req.params.accountId;
-    const account = await knex('account_plugin').select([
+    const acc = await knex('account_plugin').select([
       'id',
       'subscribe'
     ]).where({
       id: accountId,
       userId,
     }).then(s => s[0]);
-    if(!account.subscribe) {
+    if(!acc) {
+      return res.status(404).end();
+    }
+    if(!acc.subscribe) {
       const subscribeToken = crypto.randomBytes(16).toString('hex');
-      await await knex('account_plugin').update({
+      await knex('account_plugin').update({
         subscribe: subscribeToken,
       }).where({
         id: accountId,
         userId,
       });
-      account.subscribe = subscribeToken;
+      acc.subscribe = subscribeToken;
     }
-    res.send(account);
+    res.send(acc);
   } catch(err) {
     console.log(err);
     res.status(403).end();
@@ -685,22 +729,34 @@ exports.getAccountSubscribe = async (req, res) => {
 exports.getAdminAccountSubscribe = async (req, res) => {
   try {
     const accountId = +req.params.accountId;
-    const account = await knex('account_plugin').select([
-      'id',
-      'subscribe'
-    ]).where({
-      id: accountId,
+    const acc = await knex('account_plugin').select([
+      'account_plugin.id',
+      'account_plugin.subscribe',
+      'user.group as userGroup',
+    ])
+    .leftJoin('user', 'user.id', 'account_plugin.userId')
+    .where({
+      'account_plugin.id': accountId,
     }).then(s => s[0]);
-    if(!account.subscribe) {
+    if(!acc) {
+      return res.status(404).end();
+    }
+    if(req.adminInfo && req.adminInfo.id !== 1 && acc.userGroup !== req.adminInfo.group) {
+      return res.status(403).end();
+    }
+    if(!acc.subscribe) {
       const subscribeToken = crypto.randomBytes(16).toString('hex');
-      await await knex('account_plugin').update({
+      await knex('account_plugin').update({
         subscribe: subscribeToken
       }).where({
         id: accountId,
       });
-      account.subscribe = subscribeToken;
+      acc.subscribe = subscribeToken;
     }
-    res.send(account);
+    res.send({
+      id: acc.id,
+      subscribe: acc.subscribe,
+    });
   } catch(err) {
     console.log(err);
     res.status(403).end();
@@ -711,23 +767,23 @@ exports.updateAccountSubscribe = async (req, res) => {
   try {
     const userId = req.session.user;
     const accountId = +req.params.accountId;
-    const account = await knex('account_plugin').select([
+    const acc = await knex('account_plugin').select([
       'id',
       'subscribe'
     ]).where({
       id: accountId,
       userId,
     }).then(s => s[0]);
-    if(!account) { return Promise.reject('account not found'); }
-    const subscribeToken = crypto.randomBytes(16).toString('hex');;
-    await await knex('account_plugin').update({
+    if(!acc) { return Promise.reject('account not found'); }
+    const subscribeToken = crypto.randomBytes(16).toString('hex');
+    await knex('account_plugin').update({
       subscribe: subscribeToken
     }).where({
       id: accountId,
       userId,
     });
-    account.subscribe = subscribeToken;
-    res.send(account);
+    acc.subscribe = subscribeToken;
+    res.send(acc);
   } catch(err) {
     console.log(err);
     res.status(403).end();

@@ -1,7 +1,7 @@
 const knex = appRequire('init/knex').knex;
 const log4js = require('log4js');
 const logger = log4js.getLogger('giftcard');
-const uuidv4 = require('uuid/v4');
+const { randomUUID: uuidv4 } = require('crypto');
 const account = appRequire('plugins/account/index');
 const orderPlugin = appRequire('plugins/webgui_order');
 const ref = appRequire('plugins/webgui_ref/time');
@@ -139,7 +139,23 @@ const orderListAndPaging = async (options = {}) => {
   }
 
   count = await count.count(`${dbTableName}.id as count`).then(success => success[0].count);
-  orders = await orders.orderBy(sort.split('_')[0], sort.split('_')[1]).limit(pageSize).offset((page - 1) * pageSize);
+  const allowedSortCols = [
+    `${dbTableName}.id`,
+    `${dbTableName}.orderId`,
+    `${dbTableName}.batchNumber`,
+    `${dbTableName}.status`,
+    `${dbTableName}.usedTime`,
+    `${dbTableName}.createTime`,
+    'user.username',
+    'account_plugin.port',
+  ];
+  const sortStr = String(sort || `${dbTableName}.createTime_desc`);
+  const lastUnderscore = sortStr.lastIndexOf('_');
+  const rawCol = lastUnderscore > 0 ? sortStr.slice(0, lastUnderscore) : `${dbTableName}.createTime`;
+  const rawDir = lastUnderscore > 0 ? sortStr.slice(lastUnderscore + 1).toLowerCase() : 'desc';
+  const sortCol = allowedSortCols.includes(rawCol) ? rawCol : `${dbTableName}.createTime`;
+  const sortDir = rawDir === 'asc' ? 'asc' : 'desc';
+  orders = await orders.orderBy(sortCol, sortDir).limit(pageSize).offset((page - 1) * pageSize);
   const maxPage = Math.ceil(count / pageSize);
   return {
     total: count,
@@ -153,7 +169,7 @@ const orderListAndPaging = async (options = {}) => {
 const checkOrder = async (id) => {
   const order = await knex(dbTableName).select().where({ id });
   if (order.length > 0) {
-    return success[0].status;
+    return order[0].status;
   } else {
     return null;
   }
@@ -185,15 +201,21 @@ const listBatch = async () => {
   const sqlResult = await knex(dbTableName).select([
     'webgui_order.name as orderName',
     `${ dbTableName }.batchNumber`,
-    `${ dbTableName }.status as status`,
+    knex.raw(`CASE WHEN SUM(CASE WHEN ${dbTableName}.status = '${cardStatusEnum.revoked}' THEN 1 ELSE 0 END) > 0 THEN '${cardStatusEnum.revoked}' ELSE MIN(${dbTableName}.status) END as status`),
     `${ dbTableName }.orderType as orderType`,
     `${ dbTableName }.createTime as createTime`,
     `${ dbTableName }.comment as comment`,
     knex.raw('COUNT(*) as totalCount'),
-    knex.raw(`COUNT(case status when '${cardStatusEnum.available}' then 1 else null end) as availableCount`)
+    knex.raw(`COUNT(case ${dbTableName}.status when '${cardStatusEnum.available}' then 1 else null end) as availableCount`)
   ])
-  .groupBy('batchNumber')
-  .leftJoin('webgui_order', `${dbTableName}.orderType`, 'webgui_order.id');
+  .leftJoin('webgui_order', `${dbTableName}.orderType`, 'webgui_order.id')
+  .groupBy([
+    'webgui_order.name',
+    `${dbTableName}.batchNumber`,
+    `${dbTableName}.orderType`,
+    `${dbTableName}.createTime`,
+    `${dbTableName}.comment`,
+  ]);
   const finalResult = sqlResult.map(generateBatchInfo);
   return finalResult;
 };
@@ -202,15 +224,22 @@ const getBatchDetails = async (batchNumber) => {
   const sqlBatchResult = await knex(dbTableName).select([
     'webgui_order.name as orderName',
     `${ dbTableName }.batchNumber`,
-    `${ dbTableName }.status as status`,
+    knex.raw(`CASE WHEN SUM(CASE WHEN ${dbTableName}.status = '${cardStatusEnum.revoked}' THEN 1 ELSE 0 END) > 0 THEN '${cardStatusEnum.revoked}' ELSE MIN(${dbTableName}.status) END as status`),
     `${ dbTableName }.orderType as orderType`,
     `${ dbTableName }.createTime as createTime`,
     `${ dbTableName }.comment as comment`,
     knex.raw('COUNT(*) as totalCount'),
-    knex.raw(`COUNT(case status when '${cardStatusEnum.available}' then 1 else null end) as availableCount`)
+    knex.raw(`COUNT(case ${dbTableName}.status when '${cardStatusEnum.available}' then 1 else null end) as availableCount`)
   ])
   .where({ batchNumber })
-  .leftJoin('webgui_order', `${dbTableName}.orderType`, 'webgui_order.id');
+  .leftJoin('webgui_order', `${dbTableName}.orderType`, 'webgui_order.id')
+  .groupBy([
+    'webgui_order.name',
+    `${dbTableName}.batchNumber`,
+    `${dbTableName}.orderType`,
+    `${dbTableName}.createTime`,
+    `${dbTableName}.comment`,
+  ]);
   if (sqlBatchResult.length == 0) { return null; }
     
   const batchInfo = generateBatchInfo(sqlBatchResult[0]);

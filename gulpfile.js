@@ -1,16 +1,17 @@
-const del = require('del');
+const fs = require('fs');
 const gulp = require('gulp');
 const path = require('path');
+const webpack = require('webpack');
 const webpackStream = require('webpack-stream');
 const concat = require('gulp-concat');
 const cleanCSS = require('gulp-clean-css');
 
-gulp.task('clean', () => {
-  return del([
+gulp.task('clean', async () => {
+  await Promise.all([
     'plugins/webgui/libs/bundle.js',
     'plugins/webgui/libs/lib.js',
     'plugins/webgui/libs/style.css',
-  ]);
+  ].map(file => fs.promises.rm(file, { force: true })));
 });
 
 gulp.task('webguiLib', () => {
@@ -36,7 +37,7 @@ gulp.task('webguiLib', () => {
     'plugins/webgui/libs/angular-websocket.min.js',
     'plugins/webgui/libs/marked.min.js',
     'plugins/webgui/libs/angular-marked.min.js',
-  ])
+  ], { encoding: false })
   .pipe(concat('lib.js'))
   .pipe(gulp.dest('plugins/webgui/libs'));
 });
@@ -44,27 +45,26 @@ gulp.task('webguiLib', () => {
 gulp.task('webguiBuild', () => {
   return gulp.src([
     'plugins/webgui/public/**/*.js',
-  ])
+  ], { encoding: false })
   .pipe(webpackStream({
     entry: './plugins/webgui/public/app.js',
     output: {
-      path: path.resolve(__dirname, 'libs'),
+      path: path.resolve(__dirname, 'plugins/webgui/libs'),
       filename: 'bundle.js'
     },
-    externals: [
-      {
-        window: 'window'
-      }
-    ],
+    externals: {
+      window: 'window'
+    },
     module: {
       rules: [{
         test: /\.js$/,
+        exclude: /node_modules/,
         use: [{
           loader: 'babel-loader',
-          query: {
+          options: {
             presets: [
               [
-                '@babel/env', {
+                '@babel/preset-env', {
                   targets: {
                     browsers: [
                       'last 3 versions'
@@ -82,15 +82,15 @@ gulp.task('webguiBuild', () => {
     },
     mode: 'production',
     performance: { hints: false },
-  }))
+  }, webpack))
   .pipe(gulp.dest('plugins/webgui/libs'));
 });
 
 gulp.task('webguiCss', () => {
   return gulp.src([
     'plugins/webgui/public/styles/**/*.css',
-  ])
-  .pipe(cleanCSS({compatibility: '*'}))
+  ], { encoding: false })
+  .pipe(cleanCSS({ compatibility: '*' }))
   .pipe(concat('style.css'))
   .pipe(gulp.dest('plugins/webgui/libs'));
 });

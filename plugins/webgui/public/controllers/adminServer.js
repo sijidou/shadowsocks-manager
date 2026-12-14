@@ -1,4 +1,32 @@
 const app = angular.module('app');
+const window = require('window');
+
+const generateServerSecret = () => {
+  const bytes = new Uint8Array(24);
+  window.crypto.getRandomValues(bytes);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+
+const assessServerPasswordStrength = pwd => {
+  const raw = pwd === undefined || pwd === null ? '' : String(pwd).trim();
+  const weakList = ['123456', '1234567', '12345678', '123456789', 'password', 'admin', 'ssmgr', 'qwerty', '000000', '111111', '888888'];
+  if (!raw || raw.length < 8 || weakList.includes(raw.toLowerCase()) || new Set(raw).size <= 3) {
+    return { level: 'weak', label: '弱（建议使用至少16位高熵随机密钥）', color: '#e53935' };
+  }
+  let classes = 0;
+  if (/[a-z]/.test(raw)) { classes += 1; }
+  if (/[A-Z]/.test(raw)) { classes += 1; }
+  if (/[0-9]/.test(raw)) { classes += 1; }
+  if (/[^a-zA-Z0-9]/.test(raw)) { classes += 1; }
+  if ((raw.length >= 16 && new Set(raw).size >= 8 && classes >= 3) || (raw.length >= 24 && new Set(raw).size >= 10)) {
+    return { level: 'strong', label: '强', color: '#2e7d32' };
+  }
+  return { level: 'medium', label: '中（建议使用至少16位高熵随机密钥）', color: '#ef6c00' };
+};
 
 app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', '$localStorage', 'adminApi', '$timeout', '$interval', 'serverChartDialog',
   ($scope, $http, $state, moment, $localStorage, adminApi, $timeout, $interval, serverChartDialog) => {
@@ -23,8 +51,10 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
         return (number/1000000).toFixed(0) +' MB';
       } else if (number < 1000000000000) {
         return (number/1000000000).toFixed(1) +' GB';
+      } else if (number < 1000000000000000) {
+        return (number/1000000000000).toFixed(2) +' TB';
       } else {
-        return number;
+        return (number/1000000000000000).toFixed(2) +' PB';
       }
     };
     $scope.chart = {
@@ -70,6 +100,8 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
         if(servers.map(s => s.id).join('') === $scope.servers.map(s => s.id).join('')) {
           $scope.servers.forEach((server, index) => {
             server.host = servers[index].host;
+            server.hostMode = servers[index].hostMode;
+            server.clientHost = servers[index].clientHost;
             server.name = servers[index].name;
             server.port = servers[index].port;
             server.status = servers[index].status;
@@ -237,7 +269,7 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
           return $scope.currentPorts[f].exists;
         }).length;
         $scope.getServerInfoError = false;
-      }).catch(err => {
+      }).catch(() => {
         $scope.getServerInfoError = true;
       });
     };
@@ -250,7 +282,7 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
         $state.go('admin.accountPage', { accountId: id });
       });
     };
-    $scope.deleteServer = id => {
+    $scope.deleteServer = () => {
       const confirm = $mdDialog.confirm()
         .title('')
         .textContent('删除服务器？')
@@ -285,8 +317,10 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
         return (number/1000000).toFixed(0) +' MB';
       } else if (number < 1000000000000) {
         return (number/1000000000).toFixed(1) +' GB';
+      } else if (number < 1000000000000000) {
+        return (number/1000000000000).toFixed(2) +' TB';
       } else {
-        return number;
+        return (number/1000000000000000).toFixed(2) +' PB';
       }
     };
     const setChart = (lineData, pieData) => {
@@ -432,17 +466,6 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
       }
       return {};
     };
-    // $scope.$on('cancelSearch', () => {
-      
-    // });
-    // let timeoutPromise;
-    // $scope.$watch('menuSearch.text', () => {
-    //   if(!$scope.menuSearch.text) { return; }
-    //   timeoutPromise && $timeout.cancel(timeoutPromise);
-    //   timeoutPromise = $timeout(() => {
-        
-    //   }, 500);
-    // });
     let serverIds = [ serverId ];
     $http.get('/api/admin/server').then(success => {
       serverIds = success.data.map(s => s.id);
@@ -465,11 +488,24 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
     };
   }
 ])
-.controller('AdminAddServerController', ['$scope', '$state', '$stateParams', '$http', 'alertDialog', '$q',
-  ($scope, $state, $stateParams, $http, alertDialog, $q) => {
+.controller('AdminAddServerController', ['$scope', '$state', '$stateParams', '$http', 'alertDialog',
+  ($scope, $state, $stateParams, $http, alertDialog) => {
     $scope.setTitle('新增服务器');
     $scope.setMenuButton('arrow_back', 'admin.server');
+    $scope.hostModes = [
+      { value: 'auto', label: '自动识别（兼容单IPv4 / 多IP:分隔）' },
+      { value: 'ipv6', label: '单 IPv6 节点（直连 IPv6 地址）' },
+      { value: 'domain', label: '单域名节点（直连域名地址）' },
+    ];
     $scope.methods = [
+      '2022-blake3-aes-256-gcm',
+      '2022-blake3-aes-128-gcm',
+      '2022-blake3-chacha20-poly1305',
+      '2022-blake3-chacha8-poly1305',
+      'aes-256-gcm',
+      'aes-128-gcm',
+      'chacha20-ietf-poly1305',
+      'xchacha20-ietf-poly1305',
       'aes-256-cfb',
       'aes-192-cfb',
       'aes-128-cfb',
@@ -479,16 +515,12 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
       'camellia-256-cfb',
       'camellia-192-cfb',
       'camellia-128-cfb',
-      'aes-256-gcm',
       'aes-192-gcm',
-      'aes-128-gcm',
       'rc4-md5',
       'bf-cfb',
       'salsa20',
       'chacha20',
       'chacha20-ietf',
-      'chacha20-ietf-poly1305',
-      'xchacha20-ietf-poly1305'
     ];
     $scope.setMethod = () => {
       $scope.server.method = $scope.methodSearch;
@@ -498,9 +530,11 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
       name: $stateParams.name ? $stateParams.name + ' copy' :'',
       comment: $stateParams.comment,
       address: $stateParams.address,
+      hostMode: $stateParams.hostMode || 'auto',
+      clientHost: $stateParams.clientHost || '',
       port: $stateParams.port,
-      password: $stateParams.password,
-      method: $stateParams.method || 'aes-256-cfb',
+      password: $stateParams.password || generateServerSecret(),
+      method: $stateParams.method || '2022-blake3-aes-256-gcm',
       scale: $stateParams.scale || 1,
       shift: $stateParams.shift || 0,
       key: $stateParams.key,
@@ -509,6 +543,10 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
       tjPort: $stateParams.tjPort,
       pluginOptions: $stateParams.pluginOptions,
     };
+    $scope.generateServerPassword = () => {
+      $scope.server.password = generateServerSecret();
+    };
+    $scope.getPasswordStrength = () => assessServerPasswordStrength($scope.server && $scope.server.password);
     $scope.tags = ($stateParams.tags || []);
     $scope.tagsAutoComplete = {
       searchText: '',
@@ -532,6 +570,8 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
         type: $scope.server.type,
         name: $scope.server.name,
         address: $scope.server.address,
+        hostMode: $scope.server.hostMode,
+        clientHost: $scope.server.clientHost,
         port: +$scope.server.port,
         password: $scope.server.password,
         method: $scope.server.method,
@@ -551,7 +591,7 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
           type: 'server',
           key: serverId,
           tags: $scope.tags,
-        })
+        });
       }).then(() => {
         alertDialog.show('添加服务器成功', '确定');
         $state.go('admin.server');
@@ -578,6 +618,8 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
         name: $scope.server.name,
         comment: $scope.server.comment,
         address: $scope.server.address,
+        hostMode: $scope.server.hostMode,
+        clientHost: $scope.server.clientHost,
         port: $scope.server.port,
         password: $scope.server.password,
         method: $scope.server.method,
@@ -591,8 +633,25 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
         tags: $scope.tags,
       });
     });
-    $scope.server = { check: 1 };
+    $scope.server = { check: 1, hostMode: 'auto' };
+    $scope.generateServerPassword = () => {
+      $scope.server.password = generateServerSecret();
+    };
+    $scope.getPasswordStrength = () => assessServerPasswordStrength($scope.server && $scope.server.password);
+    $scope.hostModes = [
+      { value: 'auto', label: '自动识别（兼容单IPv4 / 多IP:分隔）' },
+      { value: 'ipv6', label: '单 IPv6 节点（直连 IPv6 地址）' },
+      { value: 'domain', label: '单域名节点（直连域名地址）' },
+    ];
     $scope.methods = [
+      '2022-blake3-aes-256-gcm',
+      '2022-blake3-aes-128-gcm',
+      '2022-blake3-chacha20-poly1305',
+      '2022-blake3-chacha8-poly1305',
+      'aes-256-gcm',
+      'aes-128-gcm',
+      'chacha20-ietf-poly1305',
+      'xchacha20-ietf-poly1305',
       'aes-256-cfb',
       'aes-192-cfb',
       'aes-128-cfb',
@@ -602,16 +661,12 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
       'camellia-256-cfb',
       'camellia-192-cfb',
       'camellia-128-cfb',
-      'aes-256-gcm',
       'aes-192-gcm',
-      'aes-128-gcm',
       'rc4-md5',
       'bf-cfb',
       'salsa20',
       'chacha20',
       'chacha20-ietf',
-      'chacha20-ietf-poly1305',
-      'xchacha20-ietf-poly1305'
     ];
     $scope.setMethod = () => {
       $scope.server.method = $scope.methodSearch;
@@ -652,6 +707,8 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
       $scope.server.name = success.data.name;
       $scope.server.comment = success.data.comment;
       $scope.server.address = success.data.host;
+      $scope.server.hostMode = success.data.hostMode || 'auto';
+      $scope.server.clientHost = success.data.clientHost || '';
       $scope.server.port = +success.data.port;
       $scope.server.password = success.data.password;
       $scope.server.method = success.data.method;
@@ -675,6 +732,8 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
           type: $scope.server.type,
           name: $scope.server.name,
           address: $scope.server.address,
+          hostMode: $scope.server.hostMode,
+          clientHost: $scope.server.clientHost,
           port: +$scope.server.port,
           password: $scope.server.password,
           method: $scope.server.method,

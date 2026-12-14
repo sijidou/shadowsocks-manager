@@ -10,7 +10,8 @@ const email = appRequire('plugins/email/index');
 const config = appRequire('services/config').all();
 const isAlipayUse = config.plugins.alipay && config.plugins.alipay.use;
 const isPaypalUse = config.plugins.paypal && config.plugins.paypal.use;
-const rp = require('request-promise');
+const axios = require('axios');
+const netUtils = appRequire('init/netUtils');
 const macAccount = appRequire('plugins/macAccount/index');
 const refOrder = appRequire('plugins/webgui_ref/order');
 const refUser = appRequire('plugins/webgui_ref/user');
@@ -61,7 +62,8 @@ exports.getOnlineAccount = (req, res) => {
 exports.getAccountByPort = async (req, res) => {
   try {
     const port = +req.params.port;
-    const accountInfo = await account.getAccount({ port }).then(s => s[0]);
+    const group = req.adminInfo.id === 1 ? -1 : req.adminInfo.group;
+    const accountInfo = await account.getAccount({ port, group }).then(s => s[0]);
     if(!accountInfo) { return Promise.reject('account not found'); }
     if(accountInfo.data) {
       accountInfo.data = JSON.parse(accountInfo.data);
@@ -76,7 +78,8 @@ exports.getAccountByPort = async (req, res) => {
 exports.getOneAccount = async (req, res) => {
   try {
     const accountId = +req.params.accountId;
-    const accountInfo = await account.getAccount({ id: accountId }).then(s => s[0]);
+    const group = req.adminInfo.id === 1 ? -1 : req.adminInfo.group;
+    const accountInfo = await account.getAccount({ id: accountId, group }).then(s => s[0]);
     if(!accountInfo) {
       return Promise.reject('account not found');
     }
@@ -118,98 +121,126 @@ exports.getOneAccount = async (req, res) => {
       }
       return true;
     }).sort((a, b) => {
-      return (onlines[a] || 0)  - (onlines[b] || 0);
+      return (onlines[a] || 0) - (onlines[b] || 0);
     })[0];
     return res.send(accountInfo);
   } catch(err) {
     console.log(err);
     res.status(403).end();
-  };
+  }
 };
 
-exports.addAccount = (req, res) => {
-  req.checkBody('port', 'Invalid port').isInt({min: 1, max: 65535});
-  req.checkBody('password', 'Invalid password').notEmpty();
-  req.checkBody('time', 'Invalid time').notEmpty();
-  req.getValidationResult().then(result => {
-    if(result.isEmpty()) {
-      const type = +req.body.type;
-      const orderId = +req.body.orderId;
-      const port = +req.body.port;
-      const password = req.body.password;
-      const time = req.body.time;
-      const limit = +req.body.limit;
-      const flow = +req.body.flow;
-      const autoRemove = +req.body.autoRemove || 0;
-      const autoRemoveDelay = +req.body.autoRemoveDelay || 0;
-      const multiServerFlow = +req.body.multiServerFlow || 0;
-      const server = req.body.server ? JSON.stringify(req.body.server) : null;
-      const user = req.body.user || null;
-      return account.addAccount(type, {
-        port, password, time, limit, flow, autoRemove, autoRemoveDelay, server, multiServerFlow, orderId,
-        user,
-      });
+exports.addAccount = async (req, res) => {
+  try {
+    req.checkBody('port', 'Invalid port').isInt({min: 1, max: 65535});
+    req.checkBody('password', 'Invalid password').notEmpty();
+    req.checkBody('time', 'Invalid time').notEmpty();
+    const result = await req.getValidationResult();
+    if(!result.isEmpty()) {
+      result.throw();
     }
-    result.throw();
-  }).then(success => {
-    res.send({ id: success });
-  }).catch(err => {
-    console.log(err);
-    res.status(403).end();
-  });
-};
-
-exports.deleteAccount = (req, res) => {
-  const accountId = req.params.accountId;
-  account.delAccount(accountId).then(success => {
-    res.send('success');
-  }).catch(err => {
-    console.log(err);
-    res.status(403).end();
-  });
-};
-
-exports.changeAccountPort = (req, res) => {
-  req.checkBody('port', 'Invalid port').isInt({min: 1, max: 65535});
-  req.getValidationResult().then(result => {
-    if(result.isEmpty()) {
-      const accountId = req.params.accountId;
-      const port = +req.body.port;
-      return account.changePort(accountId, port);
+    const type = +req.body.type;
+    const orderId = +req.body.orderId;
+    const port = +req.body.port;
+    const password = req.body.password;
+    const method = req.body.method || null;
+    const time = req.body.time;
+    const limit = +req.body.limit;
+    const flowSize = +req.body.flow;
+    const autoRemove = +req.body.autoRemove || 0;
+    const autoRemoveDelay = +req.body.autoRemoveDelay || 0;
+    const multiServerFlow = +req.body.multiServerFlow || 0;
+    const server = req.body.server ? JSON.stringify(req.body.server) : null;
+    const targetUserId = req.body.user || null;
+    if(req.adminInfo.id !== 1 && targetUserId) {
+      const targetUser = await user.getOne(targetUserId).catch(() => null);
+      if(!targetUser || targetUser.group !== req.adminInfo.group) {
+        return res.status(403).end();
+      }
     }
-    result.throw();
-  }).then(success => {
-    res.send('success');
-  }).catch(err => {
+    const accountId = await account.addAccount(type, {
+      port, password, method, time, limit, flow: flowSize, autoRemove, autoRemoveDelay, server, multiServerFlow, orderId,
+      user: targetUserId,
+    });
+    res.send({ id: accountId });
+  } catch(err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };
 
-exports.changeAccountData = (req, res) => {
-  const accountId = req.params.accountId;
-  account.editAccount(accountId, {
-    type: req.body.type,
-    orderId: req.body.orderId,
-    port: req.body.port,
-    password: req.body.password,
-    time: req.body.time,
-    limit: +req.body.limit,
-    flow: +req.body.flow,
-    autoRemove: +req.body.autoRemove,
-    autoRemoveDelay: +req.body.autoRemoveDelay,
-    multiServerFlow: +req.body.multiServerFlow,
-    server: req.body.server,
-    active: 1,
-  }).then(success => {
+exports.deleteAccount = async (req, res) => {
+  try {
+    const accountId = +req.params.accountId;
+    if(req.adminInfo.id !== 1) {
+      const existing = await account.getAccount({ id: accountId, group: req.adminInfo.group });
+      if(!existing.length) {
+        return res.status(403).end();
+      }
+    }
+    await account.delAccount(accountId);
+    res.send('success');
+  } catch(err) {
+    console.log(err);
+    res.status(403).end();
+  }
+};
+
+exports.changeAccountPort = async (req, res) => {
+  try {
+    req.checkBody('port', 'Invalid port').isInt({min: 1, max: 65535});
+    const result = await req.getValidationResult();
+    if(!result.isEmpty()) {
+      result.throw();
+    }
+    const accountId = +req.params.accountId;
+    if(req.adminInfo.id !== 1) {
+      const existing = await account.getAccount({ id: accountId, group: req.adminInfo.group });
+      if(!existing.length) {
+        return res.status(403).end();
+      }
+    }
+    const port = +req.body.port;
+    await account.changePort(accountId, port);
+    res.send('success');
+  } catch(err) {
+    console.log(err);
+    res.status(403).end();
+  }
+};
+
+exports.changeAccountData = async (req, res) => {
+  try {
+    const accountId = +req.params.accountId;
+    if(req.adminInfo.id !== 1) {
+      const existing = await account.getAccount({ id: accountId, group: req.adminInfo.group });
+      if(!existing.length) {
+        return res.status(403).end();
+      }
+    }
+    await account.editAccount(accountId, {
+      type: req.body.type,
+      orderId: req.body.orderId,
+      port: req.body.port,
+      password: req.body.password,
+      method: req.body.method,
+      time: req.body.time,
+      limit: +req.body.limit,
+      flow: +req.body.flow,
+      autoRemove: +req.body.autoRemove,
+      autoRemoveDelay: +req.body.autoRemoveDelay,
+      multiServerFlow: +req.body.multiServerFlow,
+      server: req.body.server,
+      active: 1,
+    });
     if(req.body.cleanFlow) {
       flow.cleanAccountFlow(accountId);
     }
     res.send('success');
-  }).catch(err => {
+  } catch(err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };
 
 exports.changeAccountTime = (req, res) => {
@@ -278,17 +309,67 @@ exports.getPaypalRecentOrders = (req, res) => {
   });
 };
 
-exports.deleteUser = (req, res) => {
-  const userId = req.params.userId;
-  user.delete(userId).then(success => {
+const isPublicIp = rawIp => {
+  const ip = netUtils.stripBrackets(rawIp);
+  const ipVersion = netUtils.isIP(ip);
+  if(!ipVersion) { return false; }
+  if(ipVersion === 4) {
+    const parts = ip.split('.').map(Number);
+    const [a, b] = parts;
+    if(a === 0 || a === 10 || a === 127) { return false; }
+    if(a === 100 && b >= 64 && b <= 127) { return false; }
+    if(a === 169 && b === 254) { return false; }
+    if(a === 172 && b >= 16 && b <= 31) { return false; }
+    if(a === 192 && b === 0) { return false; }
+    if(a === 192 && b === 168) { return false; }
+    if(a === 198 && (b === 18 || b === 19)) { return false; }
+    if(a >= 224) { return false; }
+    return true;
+  }
+  const lower = ip.toLowerCase();
+  if(lower === '::' || lower === '::1') { return false; }
+  if(lower.startsWith('fe80:') || lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('ff')) {
+    return false;
+  }
+  if(lower.startsWith('::ffff:')) {
+    return isPublicIp(lower.slice(7));
+  }
+  return true;
+};
+
+const ensureAdminCanAccessUser = async (req, userId) => {
+  if(req.adminInfo.id === 1) { return true; }
+  const targetUser = await user.getOne(+userId).catch(() => null);
+  return !!(targetUser && targetUser.group === req.adminInfo.group);
+};
+
+const ensureAdminCanAccessAccount = async (req, accountId) => {
+  if(req.adminInfo.id === 1) { return true; }
+  const existing = await account.getAccount({ id: +accountId, group: req.adminInfo.group });
+  return existing.length > 0;
+};
+
+exports.deleteUser = async (req, res) => {
+  try {
+    const userId = +req.params.userId;
+    if(req.adminInfo.id !== 1) {
+      const targetUser = await user.getOne(userId).catch(() => null);
+      if(!targetUser || targetUser.group !== req.adminInfo.group || targetUser.type === 'admin') {
+        return res.status(403).end();
+      }
+    }
+    await user.delete(userId);
     return res.send('success');
-  }).catch(err => {
+  } catch(err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };
 
 exports.getUserAccount = (req, res) => {
+  if(req.adminInfo.id !== 1) {
+    return res.send([]);
+  }
   account.getAccount().then(success => {
     success = success.filter(f => {
       return !f.userId;
@@ -300,74 +381,86 @@ exports.getUserAccount = (req, res) => {
   });
 };
 
-exports.setUserAccount = (req, res) => {
-  const userId = req.params.userId;
-  const accountId = req.params.accountId;
-  account.editAccount(accountId, { userId }).then(success => {
+exports.setUserAccount = async (req, res) => {
+  try {
+    const userId = +req.params.userId;
+    const accountId = +req.params.accountId;
+    if(!(await ensureAdminCanAccessUser(req, userId)) || !(await ensureAdminCanAccessAccount(req, accountId))) {
+      return res.status(403).end();
+    }
+    const success = await account.editAccount(accountId, { userId });
     res.send(success);
-  }).catch(err => {
+  } catch(err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };
 
-exports.deleteUserAccount = (req, res) => {
-  const userId = req.params.userId;
-  const accountId = req.params.accountId;
-  macAccount.getAccountByAccountId(accountId).then(macAccounts => {
+exports.deleteUserAccount = async (req, res) => {
+  try {
+    const userId = +req.params.userId;
+    const accountId = +req.params.accountId;
+    if(!(await ensureAdminCanAccessUser(req, userId)) || !(await ensureAdminCanAccessAccount(req, accountId))) {
+      return res.status(403).end();
+    }
+    const macAccounts = await macAccount.getAccountByAccountId(accountId);
     if(macAccounts.length) {
       return res.status(403).end();
     }
-    return account.editAccount(accountId, { userId: null });
-  }).then(success => {
+    const success = await account.editAccount(accountId, { userId: null });
     res.send(success);
-  }).catch(err => {
+  } catch(err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };
 
-exports.getUserOrders = (req, res) => {
+exports.getUserOrders = async (req, res) => {
   if(!isAlipayUse) {
     return res.send([]);
   }
-  const options = {
-    userId: +req.params.userId,
-  };
-  alipay.orderList(options)
-  .then(success => {
+  try {
+    const userId = +req.params.userId;
+    if(!(await ensureAdminCanAccessUser(req, userId))) {
+      return res.status(403).end();
+    }
+    const success = await alipay.orderList({ userId });
     res.send(success);
-  }).catch(err => {
+  } catch(err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };
 
-exports.getUserRefOrders = (req, res) => {
-  const userId = +req.params.userId;
-  refOrder.getUserOrders(userId)
-  .then(success => {
+exports.getUserRefOrders = async (req, res) => {
+  try {
+    const userId = +req.params.userId;
+    if(!(await ensureAdminCanAccessUser(req, userId))) {
+      return res.status(403).end();
+    }
+    const success = await refOrder.getUserOrders(userId);
     res.send(success);
-  }).catch(err => {
+  } catch(err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };
 
-exports.getPaypalUserOrders = (req, res) => {
+exports.getPaypalUserOrders = async (req, res) => {
   if(!isPaypalUse) {
     return res.send([]);
   }
-  const options = {
-    userId: +req.params.userId,
-  };
-  paypal.orderList(options)
-  .then(success => {
+  try {
+    const userId = +req.params.userId;
+    if(!(await ensureAdminCanAccessUser(req, userId))) {
+      return res.status(403).end();
+    }
+    const success = await paypal.orderList({ userId });
     res.send(success);
-  }).catch(err => {
+  } catch(err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };
 
 exports.getOrders = (req, res) => {
@@ -392,7 +485,7 @@ exports.getOrders = (req, res) => {
   options.sort = req.query.sort || 'alipay.createTime_desc';
   options.start = req.query.start;
   options.end = req.query.end;
-  
+
   options.filter = ( Array.isArray(req.query.filter) ? req.query.filter : [req.query.filter] ) || [];
   alipay.orderListAndPaging(options)
   .then(success => {
@@ -442,7 +535,7 @@ exports.getRefOrders = (req, res) => {
   options.sort = req.query.sort || 'webgui_ref_time.createTime_desc';
   options.start = req.query.start;
   options.end = req.query.end;
-  
+
   options.filter = req.query.filter || '';
   refOrder.orderListAndPaging(options)
   .then(success => {
@@ -490,92 +583,98 @@ exports.getPaypalCsvOrders = async (req, res) => {
   res.send('PP');
 };
 
-exports.getUserPortLastConnect = (req, res) => {
-  const accountId = +req.params.accountId;
-  flow.getUserPortLastConnect(accountId).then(success => {
+exports.getUserPortLastConnect = async (req, res) => {
+  try {
+    const accountId = +req.params.accountId;
+    if(!(await ensureAdminCanAccessAccount(req, accountId))) {
+      return res.status(403).end();
+    }
+    const success = await flow.getUserPortLastConnect(accountId);
     return res.send(success);
-  }).catch(err => {
+  } catch(err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };
 
-exports.sendUserEmail = (req, res) => {
-  const userId = +req.params.userId;
-  const title = req.body.title;
-  const content = req.body.content;
-  req.checkBody('title', 'Invalid title').notEmpty();
-  req.checkBody('content', 'Invalid content').notEmpty();
-  req.getValidationResult().then(result => {
-    if(result.isEmpty()) {
-      return user.getOne(userId).then(user => user.email);
+exports.sendUserEmail = async (req, res) => {
+  try {
+    const userId = +req.params.userId;
+    const title = req.body.title;
+    const content = req.body.content;
+    req.checkBody('title', 'Invalid title').notEmpty();
+    req.checkBody('content', 'Invalid content').notEmpty();
+    const result = await req.getValidationResult();
+    if(!result.isEmpty()) {
+      result.throw();
     }
-    result.throw();
-  }).then(emailAddress => {
-    return email.sendMail(emailAddress, title, content, {
+    if(!(await ensureAdminCanAccessUser(req, userId))) {
+      return res.status(403).end();
+    }
+    const emailAddress = await user.getOne(userId).then(u => u.email);
+    const success = await email.sendMail(emailAddress, title, content, {
       type: 'user',
     });
-  }).then(success => {
     return res.send(success);
-  }).catch(err => {
+  } catch(err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };
 
-exports.getAccountIp = (req, res) => {
-  const accountId = +req.params.accountId;
-  const serverId = +req.params.serverId;
-  let serverInfo;
-  knex('server').select().where({
-    id: serverId,
-  }).then(success => {
-    if(success.length) {
-      serverInfo = success[0];
-    } else {
+exports.getAccountIp = async (req, res) => {
+  try {
+    const accountId = +req.params.accountId;
+    const serverId = +req.params.serverId;
+    if(!(await ensureAdminCanAccessAccount(req, accountId))) {
+      return res.status(403).end();
+    }
+    const serverInfo = await knex('server').select().where({ id: serverId }).first();
+    if(!serverInfo) {
       return Promise.reject('server not found');
     }
-    return account.getAccount({ id: accountId }).then(success => success[0]);
-  }).then(accountInfo => {
-    const port = accountInfo.port;
-    return manager.send({
+    const accountInfo = await account.getAccount({ id: accountId }).then(s => s[0]);
+    if(!accountInfo) {
+      return Promise.reject('account not found');
+    }
+    const ip = await manager.send({
       command: 'ip',
-      port: port + serverInfo.shift,
+      port: accountInfo.port + serverInfo.shift,
     }, {
       host: serverInfo.host,
       port: serverInfo.port,
       password: serverInfo.password,
+      hostMode: serverInfo.hostMode,
     });
-  }).then(ip => {
     return res.send({ ip });
-  }).catch(err => {
+  } catch(err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };
 
-exports.getAccountIpFromAllServer = (req, res) => {
-  const accountId = +req.params.accountId;
-  let accountInfo;
-  account.getAccount({ id: accountId }).then(success => {
-    accountInfo = success[0];
-    return knex('server').select().where({});
-  }).then(servers => {
-    const getIp = (port, serverInfo) => {
+exports.getAccountIpFromAllServer = async (req, res) => {
+  try {
+    const accountId = +req.params.accountId;
+    if(!(await ensureAdminCanAccessAccount(req, accountId))) {
+      return res.status(403).end();
+    }
+    const accountInfo = await account.getAccount({ id: accountId }).then(s => s[0]);
+    if(!accountInfo) {
+      return Promise.reject('account not found');
+    }
+    const servers = await knex('server').select().where({});
+    const ips = await Promise.all(servers.map(server => {
       return manager.send({
         command: 'ip',
-        port: port + serverInfo.shift,
+        port: accountInfo.port + server.shift,
       }, {
-        host: serverInfo.host,
-        port: serverInfo.port,
-        password: serverInfo.password,
-      });
-    };
-    const promiseArray = servers.map(server => {
-      return getIp(accountInfo.port, server).catch(err => []);
-    });
-    return Promise.all(promiseArray);
-  }).then(ips => {
+        host: server.host,
+        port: server.port,
+        password: server.password,
+        hostMode: server.hostMode,
+      }).catch(() => []);
+    }));
     const result = [];
     ips.forEach(ip => {
       (ip || []).forEach(i => {
@@ -583,70 +682,40 @@ exports.getAccountIpFromAllServer = (req, res) => {
       });
     });
     return res.send({ ip: result });
-  }).catch(err => {
+  } catch(err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };
 
-exports.getAccountIpInfo = (req, res) => {
-  const ip = req.params.ip;
-
-  const taobao = ip => {
-    const uri = `http://ip.taobao.com/service/getIpInfo.php?ip=${ ip }`;
-    return rp({ uri, timeout: 10 * 1000 }).then(success => {
-      const decode = (s) => {
-        return unescape(s.replace(/\\u/g, '%u'));
-      };
-      return JSON.parse(decode(success));
-    }).then(success => {
-      if(success.code !== 0) {
-        return Promise.reject(success.code);
-      }
-      const result = [success.data.region + (success.data.region === success.data.city ? '' : success.data.city), success.data.isp];
-      return result;
-    });
-  };
-
-  const sina = ip => {
-    const uri = `https://int.dpool.sina.com.cn/iplookup/iplookup.php?format=js&ip=${ ip }`;
-    return rp({ uri, timeout: 10 * 1000 }).then(success => {
-      const decode = (s) => {
-        return unescape(s.replace(/\\u/g, '%u'));
-      };
-      return JSON.parse(decode(success.match(/^var remote_ip_info = ([\s\S]+);$/)[1]));
-    }).then(success => {
-      const result = [success.province + success.city, success.isp];
-      return result;
-    });
-  };
-
-  const ipip = ip => {
-    const uri = `https://freeapi.ipip.net/${ ip }`;
-    return rp({ uri, timeout: 10 * 1000 }).then(success => {
-      const decode = (s) => {
-        return unescape(s.replace(/\\u/g, '%u'));
-      };
-      return JSON.parse(decode(success));
-    }).then(success => {
-      const result = [success[1] + success[2], success[4]];
-      return result;
-    });
-  };
-
-  const getIpFunction = ip => {
-    return taobao(ip).catch(() => {
-      return sina(ip);
-    }).catch(() => {
-      return ipip(ip);
-    });
-  };
-  getIpFunction(ip)
-  .then(success => {
-    return res.send(success);
-  }).catch(err => {
+exports.getAccountIpInfo = async (req, res) => {
+  const rawIp = req.params.ip;
+  const cleanIp = netUtils.stripBrackets(rawIp);
+  if(!isPublicIp(cleanIp)) {
     return res.send(['', '']);
-  });
+  }
+  const encodedIp = encodeURIComponent(cleanIp);
+  try {
+    const { data } = await axios.get(`https://ipwho.is/${ encodedIp }`, { timeout: 5000 });
+    if(data && data.success) {
+      const region = [data.country || '', data.region || '', data.city || '']
+        .filter((v, i, arr) => v && arr.indexOf(v) === i)
+        .join(' ');
+      const isp = (data.connection && (data.connection.isp || data.connection.org)) || '';
+      return res.send([region, isp]);
+    }
+  } catch(err) {}
+  try {
+    const { data } = await axios.get(`https://ipapi.co/${ encodedIp }/json/`, { timeout: 5000 });
+    if(data && !data.error) {
+      const region = [data.country_name || '', data.region || '', data.city || '']
+        .filter((v, i, arr) => v && arr.indexOf(v) === i)
+        .join(' ');
+      const isp = data.org || '';
+      return res.send([region, isp]);
+    }
+  } catch(err) {}
+  return res.send(['', '']);
 };
 
 exports.getAllMacAccount = (req, res) => {
@@ -661,7 +730,7 @@ exports.getAllMacAccount = (req, res) => {
 
 exports.resetAccountFlow = (req, res) => {
   const accountId = +req.params.accountId;
-  flow.cleanAccountFlow(accountId).then(success => {
+  flow.cleanAccountFlow(accountId).then(() => {
     return res.send('success');
   }).catch(err => {
     console.log(err);
@@ -670,6 +739,7 @@ exports.resetAccountFlow = (req, res) => {
 };
 
 exports.newPortForAddAccount = async (req, res) => {
+  const crypto = require('crypto');
   try {
     let newPort;
     const port = await knex('webguiSetting').select().where({
@@ -680,7 +750,7 @@ exports.newPortForAddAccount = async (req, res) => {
       return success[0].value.port;
     });
     if(port.random) {
-      const getRandomPort = () => Math.floor(Math.random() * (port.end - port.start + 1) + port.start);
+      const getRandomPort = () => crypto.randomInt(+port.start, +port.end + 1);
       let retry = 0;
       let myPort = getRandomPort();
       const checkIfPortExists = port => {
@@ -724,30 +794,40 @@ exports.newPortForAddAccount = async (req, res) => {
   }
 };
 
-exports.getRefUserById = (req, res) => {
-  const userId = +req.params.userId;
-  refUser.getRefUser(userId).then(success => {
+exports.getRefUserById = async (req, res) => {
+  try {
+    const userId = +req.params.userId;
+    if(!(await ensureAdminCanAccessUser(req, userId))) {
+      return res.status(403).end();
+    }
+    const success = await refUser.getRefUser(userId);
     res.send(success);
-  }).catch(err => {
+  } catch(err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };
 
-exports.getRefCodeById = (req, res) => {
-  const userId = +req.params.userId;
-  refUser.getRefCode(userId)
-  .then(success => {
+exports.getRefCodeById = async (req, res) => {
+  try {
+    const userId = +req.params.userId;
+    if(!(await ensureAdminCanAccessUser(req, userId))) {
+      return res.status(403).end();
+    }
+    const success = await refUser.getRefCode(userId);
     res.send(success);
-  }).catch(err => {
+  } catch(err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };
 
 exports.addRefCodeForUser = async (req, res) => {
   try {
     const userId = +req.params.userId;
+    if(!(await ensureAdminCanAccessUser(req, userId))) {
+      return res.status(403).end();
+    }
     const number = req.body.number;
     const max = req.body.max;
     for(let i = 0; i < number; i++) {
@@ -760,7 +840,7 @@ exports.addRefCodeForUser = async (req, res) => {
   }
 };
 
-exports.deleteRefCode = async (req ,res) => {
+exports.deleteRefCode = async (req, res) => {
   try {
     const code = req.params.code;
     await refUser.deleteRefCode(code);
@@ -775,6 +855,9 @@ exports.deleteRefUser = async (req, res) => {
   try {
     const sourceUserId = +req.params.sourceUserId;
     const refUserId = +req.params.refUserId;
+    if(!(await ensureAdminCanAccessUser(req, sourceUserId))) {
+      return res.status(403).end();
+    }
     await refUser.deleteRefUser(sourceUserId, refUserId);
     res.send('success');
   } catch(err) {
@@ -801,13 +884,15 @@ exports.getAccountAndPaging = async (req, res) => {
     const pageSize = +req.body.pageSize || 20;
     const sort = req.body.sort;
     const search = req.body.search || '';
-    const filter = req.body.filter;
+    const filter = req.body.filter || {};
+    const group = req.adminInfo.id === 1 ? (filter.group >= 0 ? +filter.group : -1) : req.adminInfo.group;
     const accounts = await account.getAccountAndPaging({
       page,
       pageSize,
       search,
       sort,
       filter,
+      group,
     });
     return res.send(accounts);
   } catch(err) {

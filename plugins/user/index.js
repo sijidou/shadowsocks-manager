@@ -24,8 +24,47 @@ const md5 = function(text) {
   return crypto.createHash('md5').update(text).digest('hex');
 };
 
-const createPassword = function(password, username) {
-  return md5(password + username);
+const scryptAsync = (password, salt, keylen) => new Promise((resolve, reject) => {
+  crypto.scrypt(password, salt, keylen, { N: 16384, r: 8, p: 1 }, (err, derivedKey) => {
+    if (err) {
+      reject(err);
+    } else {
+      resolve(derivedKey);
+    }
+  });
+});
+
+const createPassword = async function(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = await scryptAsync(String(password), salt, 64);
+  return `scrypt$${salt}$${derived.toString('hex')}`;
+};
+
+const verifyPasswordHash = async function(password, username, storedHash) {
+  if (!storedHash || typeof storedHash !== 'string') {
+    return { valid: false, needsRehash: false };
+  }
+  if (storedHash.startsWith('scrypt$')) {
+    const parts = storedHash.split('$');
+    if (parts.length !== 3) {
+      return { valid: false, needsRehash: false };
+    }
+    const [, salt, expectedHex] = parts;
+    const derived = await scryptAsync(String(password), salt, 64);
+    const expected = Buffer.from(expectedHex, 'hex');
+    if (derived.length !== expected.length) {
+      return { valid: false, needsRehash: false };
+    }
+    return { valid: crypto.timingSafeEqual(derived, expected), needsRehash: false };
+  }
+  const legacyHex = md5(String(password) + String(username || ''));
+  const actualBuf = Buffer.from(legacyHex, 'utf8');
+  const expectedBuf = Buffer.from(storedHash, 'utf8');
+  if (actualBuf.length !== expectedBuf.length) {
+    return { valid: false, needsRehash: false };
+  }
+  const valid = crypto.timingSafeEqual(actualBuf, expectedBuf);
+  return { valid, needsRehash: valid };
 };
 
 const addUser = async (options) => {
@@ -49,7 +88,7 @@ const addUser = async (options) => {
     });
     if(options.username && options.password) {
       Object.assign(insert, {
-        password: createPassword(options.password, options.username)
+        password: await createPassword(options.password)
       });
     }
     if(options.group) {
@@ -68,43 +107,32 @@ const addUser = async (options) => {
 
 const checkPassword = async (username, password) => {
   try {
-    const user = await knex('user').select(['id', 'type', 'username', 'password']).where({
+    const user = await knex('user').select(['id', 'type', 'username', 'password', 'group']).where({
       username,
     }).then(s => s[0]);
     if(!user) {
       return Promise.reject('user not exists');
     }
-    // for(const cpf in checkPasswordFail) {
-    //   if(Date.now() - checkPasswordFail[cpf].time >= checkPasswordLimit.time) {
-    //     delete checkPasswordFail[cpf];
-    //   }
-    // };
-    // if(checkPasswordFail[username] &&
-    //   checkPasswordFail[username].number > checkPasswordLimit.number &&
-    //   Date.now() - checkPasswordFail[username].time < checkPasswordLimit.time
-    // ) {
-    //   return Promise.reject('password retry out of limit');
-    // }
     const failNumber = await redis.get(`Temp:CheckPasswordFail:${ user.id }`);
     if(+failNumber >= checkPasswordLimit.number) {
       return Promise.reject('password retry out of limit');
     }
-    if(createPassword(password, username) === user.password) {
-      await knex('user').update({
+    const { valid, needsRehash } = await verifyPasswordHash(password, user.username, user.password);
+    if(valid) {
+      await redis.del(`Temp:CheckPasswordFail:${ user.id }`);
+      const updatePatch = {
         lastLogin: Date.now(),
-      }).where({
-        username,
+      };
+      if (needsRehash) {
+        updatePatch.password = await createPassword(password);
+      }
+      await knex('user').update(updatePatch).where({
+        id: user.id,
       });
       return user;
     } else {
-      // if(!checkPasswordFail[username] || Date.now() - checkPasswordFail[username].time >= checkPasswordLimit.time) {
-      //   checkPasswordFail[username] = { number: 1, time: Date.now() };
-      // } else if(checkPasswordFail[username].number <= checkPasswordLimit.number) {
-      //   checkPasswordFail[username].number += 1;
-      //   checkPasswordFail[username].time = Date.now();
-      // }
-      const failNumber = await redis.incr(`Temp:CheckPasswordFail:${ user.id }`);
-      if(+failNumber === 1) {
+      const nextFail = await redis.incr(`Temp:CheckPasswordFail:${ user.id }`);
+      if(+nextFail === 1) {
         await redis.expire(`Temp:CheckPasswordFail:${ user.id }`, checkPasswordLimit.time);
       }
       return Promise.reject('invalid password');
@@ -116,14 +144,15 @@ const checkPassword = async (username, password) => {
 
 const editUser = async (userInfo, edit) => {
   try {
-    const username = (await knex('user').select().where(userInfo))[0].username;
-    if(!username) {
-      throw new Error('user not found');
+    const existing = await knex('user').select(['id', 'username']).where(userInfo).first();
+    if(!existing) {
+      return Promise.reject('user not found');
     }
-    if(edit.password) {
-      edit.password = createPassword(edit.password, username);
+    const patch = { ...edit };
+    if(patch.password) {
+      patch.password = await createPassword(patch.password);
     }
-    const user = await knex('user').update(edit).where(userInfo);
+    await knex('user').update(patch).where({ id: existing.id });
     return;
   } catch(err) {
     return Promise.reject(err);
@@ -146,13 +175,13 @@ const getRecentSignUpUsers = async (number, group) => {
     'user.username as username',
     'user.email as email',
     'user.createTime as createTime',
-    'account_plugin.port as port',
+    knex.raw('MAX(account_plugin.port) as port'),
   ];
   const users = await knex('user').select(columns)
   .leftJoin('account_plugin', 'user.id', 'account_plugin.userId')
   .where(where)
   .orderBy('createTime', 'desc')
-  .groupBy('user.id')
+  .groupBy(['user.id', 'user.username', 'user.email', 'user.createTime'])
   .limit(number);
   return users;
 };
@@ -165,29 +194,41 @@ const getRecentLoginUsers = async (number, group) => {
     'user.username as username',
     'user.email as email',
     'user.lastLogin as lastLogin',
-    'account_plugin.port as port',
+    knex.raw('MAX(account_plugin.port) as port'),
   ];
   if(group >= 0) { where.group = group; }
   if(number > 0) {
     return knex('user').select(columns)
     .leftJoin('account_plugin', 'user.id', 'account_plugin.userId')
-    .where(where).orderBy('lastLogin', 'desc').groupBy('user.id').limit(number);
+    .where(where)
+    .orderBy('lastLogin', 'desc')
+    .groupBy(['user.id', 'user.username', 'user.email', 'user.lastLogin'])
+    .limit(number);
   }
   const now = Date.now();
   const time = moment(now).hour(0).minute(0).second(0).millisecond(0).valueOf();
   let users = await knex('user').select(columns)
   .leftJoin('account_plugin', 'user.id', 'account_plugin.userId')
-  .where(where).where('lastLogin', '>', time).orderBy('lastLogin', 'desc').groupBy('user.id');
+  .where(where)
+  .where('lastLogin', '>', time)
+  .orderBy('lastLogin', 'desc')
+  .groupBy(['user.id', 'user.username', 'user.email', 'user.lastLogin']);
   if(users.length < 100) {
     users = [...users, ...await knex('user').select(columns)
     .leftJoin('account_plugin', 'user.id', 'account_plugin.userId')
-    .where(where).where('lastLogin', '<=', time).orderBy('lastLogin', 'desc').groupBy('user.id').limit(100 - users.length)];
+    .where(where)
+    .where('lastLogin', '<=', time)
+    .orderBy('lastLogin', 'desc')
+    .groupBy(['user.id', 'user.username', 'user.email', 'user.lastLogin'])
+    .limit(100 - users.length)];
   }
   return users;
 };
 
 const getOneUser = async (id) => {
-  const user = await knex('user').select().where({
+  const user = await knex('user').select([
+    'id', 'username', 'email', 'telegram', 'type', 'createTime', 'lastLogin', 'group', 'comment',
+  ]).where({
     type: 'normal',
     id,
   });
@@ -198,7 +239,9 @@ const getOneUser = async (id) => {
 };
 
 const getOneAdmin = async (id) => {
-  const user = await knex('user').select().where({
+  const user = await knex('user').select([
+    'id', 'username', 'email', 'telegram', 'type', 'createTime', 'lastLogin', 'group', 'comment',
+  ]).where({
     type: 'admin',
     id,
   }).where('id', '>', 1);
@@ -208,17 +251,31 @@ const getOneAdmin = async (id) => {
   return user[0];
 };
 
-const getUserAndPaging = async (opt = {}) => {
+const ALLOWED_USER_SORT_COLUMNS = {
+  id: 'user.id',
+  'user.id': 'user.id',
+  username: 'user.username',
+  'user.username': 'user.username',
+  email: 'user.email',
+  'user.email': 'user.email',
+  type: 'user.type',
+  createTime: 'user.createTime',
+  'user.createTime': 'user.createTime',
+  lastLogin: 'user.lastLogin',
+  'user.lastLogin': 'user.lastLogin',
+  port: 'port',
+  'account_plugin.port': 'port',
+};
 
+const getUserAndPaging = async (opt = {}) => {
   const search = opt.search || '';
-  const filter = opt.filter || 'all';
   const sort = opt.sort || 'id_asc';
   const page = opt.page || 1;
   const pageSize = opt.pageSize || 20;
   const type = opt.type || ['normal'];
   const group = opt.hasOwnProperty('group') ? opt.group : -1;
 
-  let count = knex('user').select()
+  let count = knex('user')
   .where('id', '>', 1)
   .whereIn('type', type);
 
@@ -228,17 +285,26 @@ const getUserAndPaging = async (opt = {}) => {
     'user.username as username',
     'user.email as email',
     'user.telegram as telegram',
-    'user.password as password',
     'user.type as type',
     'user.comment as comment',
     'user.createTime as createTime',
     'user.lastLogin as lastLogin',
-    'user.resetPasswordId as resetPasswordId',
-    'user.resetPasswordTime as resetPasswordTime',
-    'account_plugin.port as port',
+    'user.group as group',
+    knex.raw('MAX(account_plugin.port) as port'),
+  ];
+  const groupByCols = [
+    'user.id',
+    'user.username',
+    'user.email',
+    'user.telegram',
+    'user.type',
+    'user.comment',
+    'user.createTime',
+    'user.lastLogin',
+    'user.group',
   ];
   if(hasAlipay) {
-    columns.push('alipay.orderId as alipay');
+    columns.push(knex.raw('MAX(alipay.orderId) as alipay'));
   }
 
   let users = knex('user').select(columns)
@@ -250,19 +316,34 @@ const getUserAndPaging = async (opt = {}) => {
 
   users = users
   .where('user.id', '>', 1)
-  .whereIn('user.type', type).groupBy('user.id');
+  .whereIn('user.type', type)
+  .groupBy(groupByCols);
 
   if(group >= 0) {
     count = count.where({ 'user.group': group });
     users = users.where({ 'user.group': group });
   }
   if(search) {
-    count = count.where('username', 'like', `%${ search }%`).orWhere('comment', 'like', `%${ search }%`);
-    users = users.where('username', 'like', `%${ search }%`).orWhere('comment', 'like', `%${ search }%`);
+    count = count.andWhere(function() {
+      this.where('username', 'like', `%${ search }%`)
+        .orWhere('email', 'like', `%${ search }%`)
+        .orWhere('comment', 'like', `%${ search }%`);
+    });
+    users = users.andWhere(function() {
+      this.where('user.username', 'like', `%${ search }%`)
+        .orWhere('user.email', 'like', `%${ search }%`)
+        .orWhere('user.comment', 'like', `%${ search }%`);
+    });
   }
 
-  count = await count.count('id as count').then(success => success[0].count);
-  users = await users.orderBy(sort.split('_')[0], sort.split('_')[1]).limit(pageSize).offset((page - 1) * pageSize);
+  count = await count.count('id as count').then(success => Number(success[0].count) || 0);
+  const sortStr = String(sort || 'id_asc');
+  const idx = sortStr.lastIndexOf('_');
+  const rawCol = idx > 0 ? sortStr.slice(0, idx) : 'id';
+  const rawDir = idx > 0 ? sortStr.slice(idx + 1).toLowerCase() : 'asc';
+  const safeCol = ALLOWED_USER_SORT_COLUMNS[rawCol] || 'user.id';
+  const safeDir = rawDir === 'desc' ? 'desc' : 'asc';
+  users = await users.orderBy(safeCol, safeDir).limit(pageSize).offset((page - 1) * pageSize);
   const maxPage = Math.ceil(count / pageSize);
   return {
     total: count,
@@ -309,12 +390,15 @@ const changePassword = async (userId, oldPassword, newPassword) => {
   });
   await checkPassword(userInfo.username, oldPassword);
   await editUser({
-    id: userId, 
+    id: userId,
   }, {
     password: newPassword,
   });
 };
 
+exports.createPassword = createPassword;
+exports.verifyPasswordHash = verifyPasswordHash;
+exports.md5 = md5;
 exports.add = addUser;
 exports.edit = editUser;
 exports.checkPassword = checkPassword;

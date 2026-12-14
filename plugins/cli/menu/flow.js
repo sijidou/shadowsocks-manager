@@ -1,6 +1,7 @@
 'use strict';
 
-const inquirer = require('inquirer');
+const inquirerMod = require('inquirer');
+const inquirer = inquirerMod.default || inquirerMod;
 const flow = appRequire('plugins/flowSaver/flow');
 const index = appRequire('plugins/cli/index');
 const flowSaverServer = appRequire('plugins/flowSaver/server');

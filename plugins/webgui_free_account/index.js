@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const knex = appRequire('init/knex').knex;
 const config = appRequire('services/config').all();
 const account = appRequire('plugins/account/index');
@@ -12,13 +13,12 @@ const getNewPort = async () => {
     return success[0].value.port;
   }).then(port => {
     if(port.random) {
-      const getRandomPort = () => Math.floor(Math.random() * (port.end - port.start + 1) + port.start);
+      const getRandomPort = () => crypto.randomInt(port.start, port.end + 1);
       let retry = 0;
       let myPort = getRandomPort();
-      const checkIfPortExists = port => {
-        let myPort = port;
+      const checkIfPortExists = targetPort => {
         return knex('account_plugin').select()
-        .where({ port }).then(success => {
+        .where({ port: targetPort }).then(success => {
           if(success.length && retry <= 30) {
             retry++;
             myPort = getRandomPort();
@@ -26,7 +26,7 @@ const getNewPort = async () => {
           } else if (success.length && retry > 30) {
             return Promise.reject('Can not get a random port');
           } else {
-            return myPort;
+            return targetPort;
           }
         });
       };
@@ -52,10 +52,13 @@ const getNewPort = async () => {
   });
 };
 
-const getRandomPassword = passowrdLength => {
+const getRandomPassword = passwordLength => {
   const passwordChars = '23456789ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz';
-  const password = Array(passowrdLength).fill(passwordChars).map(function(x) { return x[Math.floor(Math.random() * x.length)]; }).join('');
-  return password;
+  let result = '';
+  for (let i = 0; i < passwordLength; i++) {
+    result += passwordChars[crypto.randomInt(0, passwordChars.length)];
+  }
+  return result;
 };
 
 const timeStr2Num = input => {
@@ -109,15 +112,19 @@ const setAccount = async userId => {
   const orderInfo = await knex('webgui_order').where({ id: orderId, baseId: 0 }).then(s => s[0]);
   if(!orderInfo) { return; }
   let { port, password } = await getPrevPort(userId);
+  let method = null;
   if (!port) {
     port = await getNewPort();
-    password = getRandomPassword(10);
+    const creds = await account.getNewAccountCredentials();
+    password = creds.password || getRandomPassword(10);
+    method = creds.method;
   }
   await account.addAccount(orderInfo.type || 5, {
     user: userId,
     orderId: orderInfo.id,
     port,
     password,
+    method,
     time: Date.now(),
     limit: orderInfo.cycle,
     flow: orderInfo.flow,

@@ -24,11 +24,21 @@
                     <input type="text" required name="comment" ng-model="server.comment">
                 </md-input-container>
                 <md-input-container class="md-block">
+                    <label translate>地址方式 (Type S)</label>
+                    <md-select ng-model="server.hostMode">
+                        <md-option ng-repeat="mode in hostModes" ng-value="mode.value">{{mode.label}}</md-option>
+                    </md-select>
+                </md-input-container>
+                <md-input-container class="md-block">
                     <label translate>地址</label>
-                    <input type="text" required name="address" ng-model="server.address">
+                    <input type="text" required name="address" ng-model="server.address" placeholder="{{ server.hostMode === 'ipv6' ? '例如: 2001:db8::1' : (server.hostMode === 'domain' ? '例如: node1.example.com' : 'IP或域名') }}">
                     <div ng-messages="serverForm.address.$error">
                         <div ng-message="required">地址不能为空</div>
                     </div>
+                </md-input-container>
+                <md-input-container class="md-block">
+                    <label translate>客户端连接地址覆盖 (可选)</label>
+                    <input type="text" name="clientHost" ng-model="server.clientHost" placeholder="留空则使用节点地址，支持 CDN 域名或单 IPv6">
                 </md-input-container>
                 <md-input-container class="md-block">
                     <label translate>端口</label>
@@ -37,13 +47,20 @@
                         <div ng-message="required">端口不能为空</div>
                     </div>
                 </md-input-container>
-                <md-input-container class="md-block">
-                    <label translate>密码</label>
-                    <input type="text" required name="password" ng-model="server.password">
-                    <div ng-messages="serverForm.password.$error">
-                        <div ng-message="required">密码不能为空</div>
-                    </div>
-                </md-input-container>
+                <div layout="row" layout-align="start center">
+                    <md-input-container class="md-block" flex>
+                        <label translate>密码</label>
+                        <input type="text" required minlength="6" name="password" ng-model="server.password">
+                        <div ng-messages="serverForm.password.$error">
+                            <div ng-message="required">密码不能为空</div>
+                            <div ng-message="minlength">密码至少需要 6 位字符</div>
+                        </div>
+                        <div class="md-caption" ng-if="server.password" ng-style="{ color: getPasswordStrength().color }">
+                            密码强度：{{getPasswordStrength().label}}
+                        </div>
+                    </md-input-container>
+                    <md-button class="md-primary" type="button" ng-click="generateServerPassword()" style="margin-left: 8px;" translate>随机生成密钥</md-button>
+                </div>
                 <md-input-container class="md-block" ng-if="server.type === 'WireGuard'">
                     <label>Public key</label>
                     <input type="text" required name="publicKey" ng-model="server.key">

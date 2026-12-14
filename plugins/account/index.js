@@ -8,38 +8,29 @@ const accountFlow = appRequire('plugins/account/accountFlow');
 const webguiTag = appRequire('plugins/webgui_tag');
 const redis = appRequire('init/redis').redis;
 const crypto = require('crypto');
+const ciphers = appRequire('init/ciphers');
+const wgUtils = appRequire('init/wgUtils');
 
-const getRandomPassword = passowrdLength => {
+const getRandomPassword = passwordLength => {
   const passwordChars = '23456789ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz';
-  const password = Array(passowrdLength).fill(passwordChars).map(function(x) { return x[Math.floor(Math.random() * x.length)]; }).join('');
+  let password = '';
+  for (let i = 0; i < passwordLength; i++) {
+    password += passwordChars[crypto.randomInt(0, passwordChars.length)];
+  }
   return password;
-};
-
-const runCommand = async cmd => {
-  const exec = require('child_process').exec;
-  return new Promise((resolve, reject) => {
-    exec(cmd, (err, stdout, stderr) => {
-      if(err) {
-        return reject(stderr);
-      } else {
-        return resolve(stdout);
-      }
-    });
-  });
 };
 
 const addAccount = async (type, options) => {
   let key;
   try {
-    const privateKey = await runCommand('wg genkey');
-    const publicKey = await runCommand(`echo '${ privateKey.trim() }' | wg pubkey`);
-    key = publicKey.trim() + ':' + privateKey.trim();
+    key = wgUtils.generateKeyPairString();
   } catch(err) {}
   if(!options.hasOwnProperty('active')) { options.active = 1; }
   if(type === 6 || type === 7) {
     type = 3;
   }
   const subscribeToken = crypto.randomBytes(16).toString('hex');
+  const method = (options.method && options.method !== 'inherit') ? options.method : null;
   if(type === 1) {
     const [ accountId ] = await knex('account_plugin').insert({
       type,
@@ -47,6 +38,7 @@ const addAccount = async (type, options) => {
       userId: options.user,
       port: options.port,
       password: options.password,
+      method,
       data: options.flow > 0 ? JSON.stringify({
         flow: options.flow,
       }) : null,
@@ -66,6 +58,7 @@ const addAccount = async (type, options) => {
       userId: options.user,
       port: options.port,
       password: options.password,
+      method,
       data: JSON.stringify({
         create: options.time || Date.now(),
         flow: options.flow || 1 * 1000 * 1000 * 1000,
@@ -86,7 +79,7 @@ const addAccount = async (type, options) => {
 };
 
 const changePort = async (id, port) => {
-  const result = await knex('account_plugin').update({ port }).where({ id });
+  await knex('account_plugin').update({ port }).where({ id });
   await accountFlow.edit(id);
 };
 
@@ -113,6 +106,7 @@ const getAccount = async (options = {}) => {
     'account_plugin.server',
     'account_plugin.port',
     'account_plugin.password',
+    'account_plugin.method',
     'account_plugin.key',
     'account_plugin.data',
     'account_plugin.status',
@@ -141,7 +135,7 @@ const getOnlineAccount = async serverId => {
     const result = {};
     for(const online of onlines) {
       result[online.serverId] = online.online;
-    };
+    }
     return result;
   }
   const account = await knex('account_plugin').select([
@@ -173,7 +167,8 @@ const delAccount = async id => {
       host: server.host,
       port: server.port,
       password: server.password,
-    });
+      hostMode: server.hostMode,
+    }).catch(() => {});
   });
   await accountFlow.del(id);
   if (accountInfo.userId) {
@@ -192,6 +187,23 @@ const editAccount = async (id, options) => {
   });
   const update = {};
   if(options.hasOwnProperty('active')) { update.active = options.active; }
+  let methodChanged = false;
+  if(options.hasOwnProperty('method')) {
+    const nextMethod = (options.method && options.method !== 'inherit') ? options.method : null;
+    if(nextMethod && !ciphers.ALL_METHODS.includes(nextMethod)) {
+      return Promise.reject('invalid method');
+    }
+    update.method = nextMethod;
+    methodChanged = nextMethod !== account.method;
+  }
+  if(options.password) {
+    update.password = options.password;
+  }
+  const effectiveMethod = options.hasOwnProperty('method') ? update.method : account.method;
+  const effectivePassword = update.password || account.password;
+  if(effectiveMethod && ciphers.isAead2022(effectiveMethod) && !ciphers.isValidAead2022Key(effectiveMethod, effectivePassword)) {
+    return Promise.reject('invalid AEAD-2022 key');
+  }
   update.type = options.type;
   update.orderId = options.orderId;
   update.userId = options.userId;
@@ -228,12 +240,16 @@ const editAccount = async (id, options) => {
           host: server.host,
           port: server.port,
           password: server.password,
-        });
+          hostMode: server.hostMode,
+        }).catch(() => {});
       });
     }
   }
   await knex('account_plugin').update(update).where({ id });
-  await await accountFlow.edit(id);
+  await accountFlow.edit(id);
+  if(options.password || methodChanged) {
+    await accountFlow.pwd(id, effectivePassword);
+  }
   return;
 };
 
@@ -286,18 +302,99 @@ const editAccountTimeForRef = async (id, timeString, check) => {
   await accountFlow.edit(id);
 };
 
-const changePassword = async (id, password) => {
+const changePassword = async (id, password, method) => {
   const account = await knex('account_plugin').select().where({ id }).then(success => {
     if(success.length) {
       return success[0];
     }
     return Promise.reject('account not found');
   });
-  await knex('account_plugin').update({
-    password,
-  }).where({ id });
-  await accountFlow.pwd(id, password);
+  let normalizedMethod;
+  if(method !== undefined) {
+    normalizedMethod = (!method || method === 'inherit') ? null : method;
+    if(normalizedMethod && !ciphers.ALL_METHODS.includes(normalizedMethod)) {
+      return Promise.reject('invalid method');
+    }
+  }
+  const targetMethod = method !== undefined ? normalizedMethod : account.method;
+  if(targetMethod && ciphers.isAead2022(targetMethod)) {
+    if(!ciphers.isValidAead2022Key(targetMethod, password)) {
+      return Promise.reject('invalid AEAD-2022 key');
+    }
+  }
+  const update = { password };
+  if(method !== undefined) {
+    update.method = normalizedMethod;
+  }
+  await knex('account_plugin').update(update).where({ id });
+  await accountFlow.pwd(id, password, targetMethod);
+  if(method !== undefined && normalizedMethod !== account.method) {
+    await accountFlow.edit(id);
+  }
   return;
+};
+
+const getNewAccountCredentials = async preferredMethod => {
+  let method = preferredMethod || null;
+  if(!method) {
+    try {
+      const setting = await knex('webguiSetting').where({ key: 'account' }).first();
+      if(setting && setting.value) {
+        const parsed = JSON.parse(setting.value);
+        if(parsed && parsed.defaultMethod && parsed.defaultMethod !== 'inherit') {
+          method = parsed.defaultMethod;
+        }
+      }
+    } catch(err) {}
+  }
+  const targetKeyMethod = (method && ciphers.isAead2022(method)) ? method : ciphers.DEFAULT_2022_METHOD;
+  const password = (!method || ciphers.isAead2022(method))
+    ? ciphers.generateAead2022Key(targetKeyMethod)
+    : getRandomPassword(16);
+  return {
+    method: (method && method !== 'inherit') ? method : null,
+    password,
+  };
+};
+
+const upgradeAccountEncryption = async (id, options = {}) => {
+  const account = await knex('account_plugin').select().where({ id }).first();
+  if(!account) {
+    return Promise.reject('account not found');
+  }
+  const targetMethod = options.method || ciphers.DEFAULT_2022_METHOD;
+  if(!ciphers.ALL_METHODS.includes(targetMethod)) {
+    return Promise.reject('invalid method');
+  }
+  let newPassword = options.password;
+  if(ciphers.isAead2022(targetMethod)) {
+    if(newPassword) {
+      if(!ciphers.isValidAead2022Key(targetMethod, newPassword)) {
+        return Promise.reject('invalid AEAD-2022 key');
+      }
+    } else if(options.mode === 'derive') {
+      newPassword = ciphers.deriveAead2022KeyFromPassword(account.password || getRandomPassword(16), targetMethod);
+    } else if(!options.regenerate && ciphers.isValidAead2022Key(targetMethod, account.password)) {
+      newPassword = account.password;
+    } else {
+      newPassword = ciphers.generateAead2022Key(targetMethod);
+    }
+  } else if(!newPassword) {
+    newPassword = account.password || getRandomPassword(16);
+  }
+  await knex('account_plugin').update({
+    method: targetMethod,
+    password: newPassword,
+  }).where({ id });
+  await accountFlow.pwd(id, newPassword, targetMethod);
+  if(account.method !== targetMethod) {
+    await accountFlow.edit(id);
+  }
+  return {
+    id: account.id,
+    method: targetMethod,
+    password: newPassword,
+  };
 };
 
 const addAccountLimit = async (id, number = 1) => {
@@ -338,10 +435,12 @@ const addAccountLimitToMonth = async (userId, accountId, number = 1) => {
         return 50000;
       }
     });
+    const creds = await getNewAccountCredentials();
     await addAccount(3, {
       user: userId,
       port,
-      password: getRandomPassword(10),
+      password: creds.password,
+      method: creds.method,
       time: Date.now(),
       limit: number,
       flow: 200 * 1000 * 1000 * 1000,
@@ -421,10 +520,11 @@ const setAccountLimit = async (userId, accountId, orderId) => {
       if(orderInfo.portRange !== '0') {
         try {
           orderInfo.portRange.split(',').filter(f => f.trim()).forEach(f => {
-            if(f.indexOf('-')) {
-              const start = f.split('-').filter(f => f.trim())[0];
-              const end = f.split('-').filter(f => f.trim())[1];
-              if(start >= end) { return; }
+            if(f.indexOf('-') >= 0) {
+              const parts = f.split('-').filter(x => x.trim());
+              const start = +parts[0];
+              const end = +parts[1];
+              if(!Number.isFinite(start) || !Number.isFinite(end) || start >= end) { return; }
               for(let p = start; p <= end; p++) {
                 orderPorts.indexOf(p) >= 0 || orderPorts.push(p);
               }
@@ -446,9 +546,9 @@ const setAccountLimit = async (userId, accountId, orderId) => {
         if(port.random) {
           const getRandomPort = () => {
             if(orderPorts.length) {
-              return orderPorts[Math.floor(Math.random() * orderPorts.length)];
+              return orderPorts[crypto.randomInt(0, orderPorts.length)];
             } else {
-              return Math.floor(Math.random() * (port.end - port.start + 1) + port.start);
+              return crypto.randomInt(+port.start, +port.end + 1);
             }
           };
           let retry = 0;
@@ -506,11 +606,13 @@ const setAccountLimit = async (userId, accountId, orderId) => {
       });
     };
     const port = await getNewPort();
+    const creds = await getNewAccountCredentials();
     await addAccount(orderType, {
       orderId,
       user: userId,
       port,
-      password: getRandomPassword(10),
+      password: creds.password,
+      method: creds.method,
       time: Date.now(),
       limit,
       flow: orderInfo.flow,
@@ -644,7 +746,7 @@ const addAccountTime = async (userId, accountId, accountType, accountPeriod = 1)
         return success[0].value.port;
       });
       if(port.random) {
-        const getRandomPort = () => Math.floor(Math.random() * (port.end - port.start + 1) + port.start);
+        const getRandomPort = () => crypto.randomInt(+port.start, +port.end + 1);
         let retry = 0;
         let myPort = getRandomPort();
         const checkIfPortExists = port => {
@@ -676,12 +778,14 @@ const addAccountTime = async (userId, accountId, accountType, accountPeriod = 1)
     };
     const port = await getNewPort();
     const subscribeToken = crypto.randomBytes(16).toString('hex');
-    await knex('account_plugin').insert({
+    const creds = await getNewAccountCredentials();
+    const [ newAccountId ] = await knex('account_plugin').insert({
       type: accountType,
       userId,
       server: getPaymentInfo(accountType).server ? JSON.stringify(getPaymentInfo(accountType).server) : null,
       port,
-      password: getRandomPassword(10),
+      password: creds.password,
+      method: creds.method,
       data: JSON.stringify({
         create: Date.now(),
         flow: getPaymentInfo(accountType).flow * 1000 * 1000,
@@ -691,6 +795,7 @@ const addAccountTime = async (userId, accountId, accountType, accountPeriod = 1)
       multiServerFlow: getPaymentInfo(accountType).multiServerFlow,
       subscribe: subscribeToken,
     });
+    await accountFlow.add(newAccountId);
     return;
   }
 
@@ -878,11 +983,14 @@ const getAccountAndPaging = async (opt) => {
   const page = opt.page || 1;
   const pageSize = opt.pageSize || 20;
   const sort = opt.sort || 'port_asc';
-  const filter = opt.filter;
+  const filter = opt.filter || {};
 
   const where = {};
   if(filter.orderId) {
     where['account_plugin.orderId'] = +filter.orderId;
+  }
+  if(opt.group >= 0) {
+    where['user.group'] = opt.group;
   }
   
   let account = knex('account_plugin').select([
@@ -893,6 +1001,7 @@ const getAccountAndPaging = async (opt) => {
     'account_plugin.server',
     'account_plugin.port',
     'account_plugin.password',
+    'account_plugin.method',
     'account_plugin.key',
     'account_plugin.data',
     'account_plugin.status',
@@ -998,6 +1107,8 @@ exports.editAccountTimeForRef = editAccountTimeForRef;
 
 exports.changePassword = changePassword;
 exports.changePort = changePort;
+exports.getNewAccountCredentials = getNewAccountCredentials;
+exports.upgradeAccountEncryption = upgradeAccountEncryption;
 
 exports.addAccountLimit = addAccountLimit;
 exports.addAccountLimitToMonth = addAccountLimitToMonth;

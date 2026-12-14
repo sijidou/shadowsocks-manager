@@ -3,7 +3,8 @@
 const manager = appRequire('services/manager');
 const index = appRequire('plugins/cli/index');
 
-const inquirer = require('inquirer');
+const inquirerMod = require('inquirer');
+const inquirer = inquirerMod.default || inquirerMod;
 
 const menu = [
   {

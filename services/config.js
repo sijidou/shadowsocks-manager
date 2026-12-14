@@ -28,7 +28,7 @@ try {
   if(configFilePath.substr(configFilePath.length - 5) === '.json') {
     config = JSON.parse(configFileData);
   } else {
-    config = yaml.safeLoad(configFileData, 'utf8');
+    config = yaml.load(configFileData.toString('utf8'));
   }
 } catch (err) {
   logger.error(err);

@@ -67,7 +67,7 @@
                             <md-divider ng-show="isTJ(server)"></md-divider>
                             <md-list-item ng-show="isSS(server)">
                                 <div flex layout="row" layout-align="space-between center">
-                                    <div flex="40" translate>加密方式：</div><div flex="60" style="text-align:right">{{ server.method }}</div>
+                                    <div flex="40" translate>加密方式：</div><div flex="60" style="text-align:right"><span>{{ resolveAccountMethod(server, account) }}</span><span ng-if="isFallbackMethod(server, account)" style="color: #e65100; font-size: 0.8em;"> ({{ '兼容旧加密中' | translate }})</span></div>
                                 </div>
                             </md-list-item>
                             <md-divider ng-show="isSS(server)"></md-divider>

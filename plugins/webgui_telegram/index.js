@@ -4,59 +4,50 @@ const knex = appRequire('init/knex').knex;
 const cron = appRequire('init/cron');
 const config = appRequire('services/config').all();
 const token = config.plugins.webgui_telegram.token;
-const rp = require('request-promise');
+const https = require('https');
+const axios = require('axios');
+const httpsAgent = new https.Agent({ minVersion: 'TLSv1.2' });
 const url = `https://api.telegram.org/bot${ token }/`;
 
 const sleep = time => new Promise(resolve => setTimeout(resolve, time));
 
+const tgGet = (method, params = {}, timeout = 15000) => {
+  return axios.get(url + method, {
+    params,
+    httpsAgent,
+    timeout,
+    validateStatus: () => true,
+  }).then(res => (typeof res.data === 'string' ? JSON.parse(res.data) : res.data));
+};
+
 const sendMessage = (text, chat_id, reply_to_message_id) => {
-  return rp({
-    method: 'GET',
-    uri: url + 'sendMessage',
-    qs: {
-      chat_id,
-      text,
-      reply_to_message_id,
-    },
-    simple: false,
+  return tgGet('sendMessage', {
+    chat_id,
+    text,
+    reply_to_message_id,
   });
 };
 
 const sendMarkdown = (text, chat_id) => {
-  return rp({
-    method: 'GET',
-    uri: url + 'sendMessage',
-    qs: {
-      chat_id,
-      text,
-      parse_mode: 'Markdown',
-    },
-    simple: false,
+  return tgGet('sendMessage', {
+    chat_id,
+    text,
+    parse_mode: 'Markdown',
   });
 };
 
 const sendKeyboard = (text, chat_id, keyboard) => {
-  return rp({
-    method: 'GET',
-    uri: url + 'sendMessage',
-    qs: {
-      chat_id,
-      text,
-      reply_markup: JSON.stringify(keyboard),
-    },
-    simple: false,
+  return tgGet('sendMessage', {
+    chat_id,
+    text,
+    reply_markup: typeof keyboard === 'string' ? keyboard : JSON.stringify(keyboard),
   });
 };
 
 const sendPhoto = (photo, chat_id) => {
-  return rp({
-    method: 'GET',
-    uri: url + 'sendPhoto',
-    qs: {
-      chat_id,
-      photo,
-    },
-    simple: false,
+  return tgGet('sendPhoto', {
+    chat_id,
+    photo,
   });
 };
 
@@ -76,7 +67,7 @@ telegram.on('markdwon', (chat_id, text) => {
   sendMarkdown(text, chat_id);
 });
 telegram.on('keyboard', (chat_id, text, keyboard) => {
-  sendKeyboard(text, chat_id, JSON.stringify(keyboard));
+  sendKeyboard(text, chat_id, keyboard);
 });
 telegram.on('photo', (chat_id, photo) => {
   sendPhoto(photo, chat_id);
@@ -117,17 +108,11 @@ const getUpdateId = async () => {
 const getMessage = async () => {
   const updateId = await getUpdateId();
   try {
-    const result = await rp({
-      method: 'GET',
-      uri: url + 'getUpdates',
-      qs: {
-        offset: updateId,
-        timeout: 30,
-      },
-      simple: false,
-    });
-    const resultObj = JSON.parse(result);
-    if(resultObj.ok && resultObj.result.length) {
+    const resultObj = await tgGet('getUpdates', {
+      offset: updateId,
+      timeout: 30,
+    }, 35000);
+    if(resultObj && resultObj.ok && resultObj.result && resultObj.result.length) {
       resultObj.result.forEach(message => {
         logger.info(message);
         telegram.emit('message', message);
@@ -144,13 +129,7 @@ const getMessage = async () => {
 };
 
 const getMe = async () => {
-  const result = await rp({
-    method: 'GET',
-    uri: url + 'getMe',
-    qs: {},
-    simple: false,
-  });
-  return JSON.parse(result);
+  return tgGet('getMe', {});
 };
 
 const isUser = async telegramId => {

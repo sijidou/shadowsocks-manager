@@ -2,16 +2,16 @@ const knex = appRequire('init/knex').knex;
 const serverPlugin = appRequire('plugins/flowSaver/server');
 const accountPlugin = appRequire('plugins/account/index');
 const flow = appRequire('plugins/flowSaver/flow');
-const dns = require('dns');
-const net = require('net');
 const config = appRequire('services/config').all();
 const redis = appRequire('init/redis').redis;
+const ciphers = appRequire('init/ciphers');
+const netUtils = appRequire('init/netUtils');
 
 const formatMacAddress = mac => mac.replace(/-/g, '').replace(/:/g, '').toLowerCase();
 
 const loginLog = {};
 const scanLoginLog = ip => {
-  for(let i in loginLog) {
+  for(const i in loginLog) {
     if(Date.now() - loginLog[i].time >= 10 * 60 * 1000) {
       delete loginLog[i];
     }
@@ -35,25 +35,7 @@ const loginFail = (mac, ip) => {
   }
 };
 
-const getIp = address => {
-  let myAddress = address;
-  if(address.indexOf(':') >= 0) {
-    const hosts = address.split(':');
-    const number = Math.ceil(Math.random() * (hosts.length - 1));
-    myAddress = hosts[number];
-  }
-  if(net.isIP(myAddress)) {
-    return Promise.resolve(myAddress);
-  }
-  return new Promise((resolve, reject) => {
-    dns.lookup(myAddress, (err, ip, family) => {
-      if(err) {
-        return resolve(myAddress);
-      }
-      return resolve(ip);
-    });
-  });
-};
+const getIp = server => netUtils.resolveClientAddress(server, true);
 
 const newAccount = (mac, userId, serverId, accountId) => {
   return knex('mac_account').insert({
@@ -75,18 +57,17 @@ const getAccount = async (userId, group) => {
     'mac_account.serverId as serverId',
   ]).where(where).leftJoin('user', 'user.id', 'mac_account.userId');
   const accounts = await knex('account_plugin').where({ userId });
-  macAccounts.forEach(macAccount => {
-    const isExists = accounts.filter(f => {
-      return f.id === macAccount.accountId;
-    })[0];
+  await Promise.all(macAccounts.map(async macAccount => {
+    const isExists = accounts.filter(f => f.id === macAccount.accountId)[0];
     if(!isExists && accounts.length) {
-      knex('mac_account').update({
+      await knex('mac_account').update({
         accountId: accounts[0].id
       }).where({
         id: macAccount.id
-      }).then();
+      });
+      macAccount.accountId = accounts[0].id;
     }
-  });
+  }));
   return macAccounts;
 };
 
@@ -94,21 +75,13 @@ const getNoticeForUser = async (mac, ip) => {
   if(scanLoginLog(ip)) {
     return Promise.reject('ip is in black list');
   }
-  const macAccount = await knex('mac_account').where({ mac }).then(success => success[0]);
+  const cleanMac = formatMacAddress(mac);
+  const macAccount = await knex('mac_account').where({ mac: cleanMac }).then(success => success[0]);
   if(!macAccount) {
-    loginFail(mac, ip);
+    loginFail(cleanMac, ip);
     return Promise.reject('mac account not found');
   }
   const userId = macAccount.userId;
-  // const groupInfo = await knex('user').select([
-  //   'group.id as id',
-  //   'group.showNotice as showNotice',
-  // ]).innerJoin('group', 'user.group', 'group.id').where({
-  //   'user.id': userId,
-  // }).then(s => s[0]);
-  // const group = [groupInfo.id];
-  // if(groupInfo.showNotice) { group.push(-1); }
-  // const notices = await knex('notice').select().whereIn('group', group).orderBy('time', 'desc');
   const noticesWithoutGroup = await knex('notice').where({ group: 0 });
   const noticesWithGroup = await knex('notice').select([
     'notice.id as id',
@@ -122,7 +95,14 @@ const getNoticeForUser = async (mac, ip) => {
   .innerJoin('user', 'user.group', 'notice_group.groupId')
   .where('notice.group', '>', 0)
   .where({ 'user.id': userId })
-  .groupBy('notice.id');
+  .groupBy([
+    'notice.id',
+    'notice.title',
+    'notice.content',
+    'notice.time',
+    'notice.group',
+    'notice.autopop',
+  ]);
   const notices = [...noticesWithoutGroup, ...noticesWithGroup ].sort((a, b) => b.time - a.time);
   return notices;
 };
@@ -135,30 +115,29 @@ const getAccountForUser = async (mac, ip, opt) => {
   if(scanLoginLog(ip)) {
     return Promise.reject('ip is in black list');
   }
-  const macAccount = await knex('mac_account').where({ mac }).then(success => success[0]);
+  const cleanMac = formatMacAddress(mac);
+  const macAccount = await knex('mac_account').where({ mac: cleanMac }).then(success => success[0]);
   if(!macAccount) {
-    loginFail(mac, ip);
+    loginFail(cleanMac, ip);
     return Promise.reject('mac account not found');
   }
   await getAccount(macAccount.userId);
-  const myServerId = macAccount.serverId;
-  const myAccountId = macAccount.accountId;
-  const accounts = await knex('mac_account').select([
-    'mac_account.id',
-    'mac_account.mac',
+  const refreshedMac = await knex('mac_account').where({ id: macAccount.id }).first() || macAccount;
+  const myServerId = refreshedMac.serverId;
+  const myAccountId = refreshedMac.accountId;
+  const account = await knex('account_plugin').select([
     'account_plugin.id as accountId',
     'account_plugin.port',
     'account_plugin.password',
+    'account_plugin.method',
     'account_plugin.multiServerFlow as multiServerFlow',
     'account_plugin.key',
-  ])
-  .leftJoin('user', 'mac_account.userId', 'user.id')
-  .leftJoin('account_plugin', 'mac_account.userId', 'account_plugin.userId');
-  const account = accounts.filter(a => {
-    return a.accountId === myAccountId;
-  })[0];
+  ]).where({ id: myAccountId }).first();
   const accountData = (await accountPlugin.getAccount({ id: myAccountId }))[0];
-  accountData.data = JSON.parse(accountData.data);
+  if(!account || !accountData) {
+    return Promise.reject('account not found');
+  }
+  accountData.data = accountData.data ? JSON.parse(accountData.data) : {};
   let startTime = 0;
   let endTime;
   let expire = 0;
@@ -176,14 +155,17 @@ const getAccountForUser = async (mac, ip, opt) => {
     expire = accountData.data.create + accountData.data.limit * timePeriod;
   }
   const isMultiServerFlow = account.multiServerFlow;
-  const servers = (await serverPlugin.list({ status: false })).filter(server => server.type === type);
+  const servers = (await serverPlugin.list({ status: false })).filter(srv => srv.type === type);
+  if(!servers.length) {
+    return Promise.reject('server not found');
+  }
   let server = servers.filter(s => {
     return s.id === myServerId;
   })[0];
   if(!server) {
     server = servers[0];
   }
-  const address = await getIp(server.host);
+  const address = await getIp(server);
   const validServers = JSON.parse(accountData.server);
   const serverList = servers.filter(f => {
     if(!validServers) {
@@ -193,13 +175,14 @@ const getAccountForUser = async (mac, ip, opt) => {
     }
   }).map(f => {
     let serverInfo;
-    return getIp(f.host).then(success => {
+    const resolved = ciphers.resolveEffectiveMethod(accountData, f);
+    return getIp(f).then(success => {
       serverInfo = {
         id: f.id,
         name: f.name,
         address: success,
         port: account.port + f.shift,
-        method: f.method,
+        method: resolved.method,
         comment: f.comment,
         endpointPort: f.wgPort,
         publicKey: f.key,
@@ -230,7 +213,9 @@ const getAccountForUser = async (mac, ip, opt) => {
     }).then(success => {
       serverInfo.status = success;
       if(f.type === 'Shadowsocks') {
-        serverInfo.base64 = 'ss://' + Buffer.from(server.method + ':' + server.password + '@' + serverInfo.address + ':' + account.port).toString('base64');
+        if(!noPassword) {
+          serverInfo.base64 = netUtils.buildSsUrl(resolved.method, account.password, serverInfo.address, serverInfo.port, serverInfo.name);
+        }
       } else {
         let privateKey = account.key || '';
         if(privateKey.includes(':')) {
@@ -238,15 +223,17 @@ const getAccountForUser = async (mac, ip, opt) => {
         }
         const a = account.port % 254;
         const b = (account.port - a) / 254;
-        const address = `${ f.net.split('.')[0] }.${ f.net.split('.')[1] }.${ b }.${ a + 1 }`;
+        const wgAddress = `${ f.net.split('.')[0] }.${ f.net.split('.')[1] }.${ b }.${ a + 1 }`;
         serverInfo.endpointHost = serverInfo.address;
-        serverInfo.address = address;
-        serverInfo.base64 = `wg://${ serverInfo.address }:${ f.wgPort }?prikey=${ privateKey }&pubkey=${ f.key }&gateway=${ f.net }&address=${ address }#${ serverInfo.name }`;
+        serverInfo.address = wgAddress;
+        const wgHostFormatted = netUtils.formatHostForUrl(serverInfo.endpointHost);
+        serverInfo.base64 = `wg://${ wgHostFormatted }:${ f.wgPort }?prikey=${ privateKey }&pubkey=${ f.key }&gateway=${ f.net }&address=${ wgAddress }#${ encodeURIComponent(serverInfo.name) }`;
       }
       return serverInfo;
     });
   });
   const serverReturn = await Promise.all(serverList);
+  const defaultResolved = ciphers.resolveEffectiveMethod(accountData, server);
   const data = {
     default: {
       site: (config.plugins.macAccount ? config.plugins.macAccount.site : null) || config.plugins.webgui.site,
@@ -255,9 +242,9 @@ const getAccountForUser = async (mac, ip, opt) => {
       address,
       port: account.port + server.shift,
       password: account.password,
-      method: server.method,
+      method: defaultResolved.method,
       comment: server.comment,
-      currentFlow: await flow.getServerPortFlowWithScale(server.id, account.accountId, [startTime, endTime], isMultiServerFlow).then(s => s[0]),
+      currentFlow: startTime ? await flow.getServerPortFlowWithScale(server.id, account.accountId, [startTime, endTime], isMultiServerFlow).then(s => s[0]) : -1,
     },
     servers: serverReturn,
   };
@@ -267,7 +254,7 @@ const getAccountForUser = async (mac, ip, opt) => {
   if(noPassword) {
     delete data.default.password;
   }
-  if(!serverReturn.filter(f => f.name === server.name)[0]) {
+  if(!serverReturn.filter(f => f.name === server.name)[0] && serverReturn.length) {
     data.default.name = serverReturn[0].name;
     data.default.address = serverReturn[0].address;
   }
@@ -353,7 +340,7 @@ const removeInvalidMacAccount = async () => {
 };
 removeInvalidMacAccount();
 
-const isMacAddress = mac => mac.match(/^[0-9,a-f]{12}$/);
+const isMacAddress = mac => /^[0-9a-f]{12}$/.test(mac);
 
 const userAddMacAccount = async (userId, mac) => {
   const macAddress = formatMacAddress(mac);
@@ -376,28 +363,19 @@ const getMacAccountForSubscribe = async (mac, ip) => {
   if(scanLoginLog(ip)) {
     return Promise.reject('ip is in black list');
   }
-  const macAccount = await knex('mac_account').where({ mac }).then(success => success[0]);
+  const cleanMac = formatMacAddress(mac);
+  const macAccount = await knex('mac_account').where({ mac: cleanMac }).then(success => success[0]);
   if(!macAccount) {
-    loginFail(mac, ip);
+    loginFail(cleanMac, ip);
     return Promise.reject('mac account not found');
   }
   await getAccount(macAccount.userId);
-  const myAccountId = macAccount.accountId;
-  const accounts = await knex('mac_account').select([
-    'mac_account.id',
-    'mac_account.mac',
-    'account_plugin.id as accountId',
-  ])
-  .leftJoin('user', 'mac_account.userId', 'user.id')
-  .leftJoin('account_plugin', 'mac_account.userId', 'account_plugin.userId');
-  const myAccount = accounts.filter(a => {
-    return a.accountId === myAccountId;
-  })[0];
+  const refreshedMac = await knex('mac_account').where({ id: macAccount.id }).first() || macAccount;
   const account = await knex('account_plugin').where({
-    id: myAccount.accountId
+    id: refreshedMac.accountId
   }).then(s => s[0]);
   if(!account) {
-    loginFail(mac, ip);
+    loginFail(cleanMac, ip);
     return Promise.reject('can not find account');
   }
   if(account.data) {

@@ -1,6 +1,6 @@
 const log4js = require('log4js');
 const logger = log4js.getLogger('system');
-const later = require('later');
+const later = require('@breejs/later');
 const cluster = require('cluster');
 const redis = appRequire('init/redis').redis;
 later.date.localTime();
@@ -11,7 +11,7 @@ const minute = function(fn, name, time = 1) {
     const run = await redis.setnx(`Cron:${ name }`, 1);
     if(run) {
       redis.expire(`Cron:${ name }`, time * 60);
-      logger.info(`[${ cluster.worker.id }] cron: ${ name }, [${ time * 60 }]`);
+      logger.info(`[${ cluster.worker ? cluster.worker.id : 0 }] cron: ${ name }, [${ time * 60 }]`);
       const start = Date.now();
       await fn();
       const duration = Date.now() - start;
@@ -30,7 +30,7 @@ const second = function(fn, name, time = 10) {
     const run = await redis.setnx(`Cron:${ name }`, 1);
     if(run) {
       redis.expire(`Cron:${ name }`, time - 1);
-      logger.info(`[${ cluster.worker.id }] cron: ${ name }, [${ time }]`);
+      logger.info(`[${ cluster.worker ? cluster.worker.id : 0 }] cron: ${ name }, [${ time }]`);
       const start = Date.now();
       await fn();
       const duration = Date.now() - start;
@@ -49,7 +49,7 @@ const cron = function(fn, name, cronString, time) {
     const run = await redis.setnx(`Cron:${ name }`, 1);
     if(run) {
       redis.expire(`Cron:${ name }`, time - 1);
-      logger.info(`[${ cluster.worker.id }] cron: ${ name }, [${ time }]`);
+      logger.info(`[${ cluster.worker ? cluster.worker.id : 0 }] cron: ${ name }, [${ time }]`);
       const start = Date.now();
       await fn();
       const duration = Date.now() - start;
@@ -69,7 +69,7 @@ const loop = function(fn, name, time = 300, multiCore = false) {
       while(true) {
         await sleep(1000);
         try {
-          logger.info(`[${ cluster.worker.id }] cron: ${ name }, [${ time }]`);
+          logger.info(`[${ cluster.worker ? cluster.worker.id : 0 }] cron: ${ name }, [${ time }]`);
           await fn();
         } catch(err) {
           sleep(3000 * (+process.env.numCPUs));
@@ -81,7 +81,7 @@ const loop = function(fn, name, time = 300, multiCore = false) {
     if(run) {
       await redis.expire(`Cron:${ name }`, time);
       try {
-        logger.info(`[${ cluster.worker.id }] cron: ${ name }, [${ time }]`);
+        logger.info(`[${ cluster.worker ? cluster.worker.id : 0 }] cron: ${ name }, [${ time }]`);
         await fn();
         await redis.del(`Cron:${ name }`);
         await fnWithRedis();

@@ -1,6 +1,6 @@
 const os = require('os');
 const path = require('path');
-const program = require('commander');
+const { program } = require('commander');
 const version = appRequire('package').version;
 const log = appRequire('init/log');
 
@@ -23,34 +23,50 @@ program
   .option('--isGfwUrl [isGfwUrl]', 'custom gfw status url')
   .parse(process.argv);
 
-if(program.config) { global.configFile = program.config; }
+const opts = program.opts();
 
-if(!program.debug) {
+if(opts.config) { global.configFile = opts.config; }
+
+if(!opts.debug) {
   log.setConsoleLevel('ERROR');
 }
 
 const config = appRequire('services/config');
 let logName = 'uname';
 
-if(program.type) {config.set('type', program.type);}
-if(program.shadowsocks) {config.set('shadowsocks.address', program.shadowsocks);}
-if(program.manager) {config.set('manager.address', program.manager);}
-if(program.password) {config.set('manager.password', program.password);}
-if(program.db) {config.set('db', program.db);}
-if(program.isGfwUrl) {config.set('isGfwUrl', program.isGfwUrl);}
+if(opts.type) {config.set('type', opts.type);}
+if(opts.shadowsocks) {config.set('shadowsocks.address', opts.shadowsocks);}
+if(opts.manager) {config.set('manager.address', opts.manager);}
+if(opts.password) {config.set('manager.password', opts.password);}
+if(opts.db) {config.set('db', opts.db);}
+if(opts.isGfwUrl) {config.set('isGfwUrl', opts.isGfwUrl);}
 if (typeof config.get('db') === 'object') {
   logName = config.get('db.database');
 } else {
   const dbpath = config.get('db');
   logName = path.basename(dbpath).split('.')[0];
   if (dbpath[0] === '/' || dbpath[0] === '.' || dbpath[0] === '~') {
-	  config.set('db', path.resolve(dbpath));
+    config.set('db', path.resolve(dbpath));
   } else {
-	  config.set('db', path.resolve(ssmgrPath, dbpath));
+    config.set('db', path.resolve(ssmgrPath, dbpath));
   }
 }
 log.setFileAppenders(logName);
 
-if(program.run) {
-  config.set('runShadowsocks', program.run);
+if(opts.run) {
+  config.set('runShadowsocks', opts.run);
 }
+
+const managerProtocol = appRequire('init/managerProtocol');
+if (config.get('type') === 's') {
+  const strength = managerProtocol.assessPasswordStrength(config.get('manager.password'));
+  if (strength.level === 'weak') {
+    const warnMsg = `Weak manager.password detected (${ strength.reason }). Configure a >= 16-character high-entropy random secret in manager.password.`;
+    if (config.get('manager.rejectWeakPassword')) {
+      logger.error(warnMsg);
+      process.exit(1);
+    }
+    logger.warn(warnMsg);
+  }
+}
+

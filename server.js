@@ -1,3 +1,6 @@
+const tls = require('tls');
+tls.DEFAULT_MIN_VERSION = 'TLSv1.2';
+
 const cluster = require('cluster');
 if(!process.env.numCPUs) {
   process.env.numCPUs = 1;
@@ -8,7 +11,8 @@ if(process.argv.indexOf('--multiCore') > 1) {
 require('./init/log');
 const log4js = require('log4js');
 const logger = log4js.getLogger('system');
-if(cluster.isMaster) {
+const isPrimary = cluster.isPrimary !== undefined ? cluster.isPrimary : cluster.isMaster;
+if(isPrimary) {
   logger.info(`System start[${ process.pid }].`);
 } else {
   logger.info(`Worker start[${ process.pid }].`);
@@ -35,10 +39,12 @@ const startWorker = async () => {
   await runShadowsocks();
   require('./init/loadServices');
   require('./init/loadPlugins');
-  process.send('Worker start');
+  if (typeof process.send === 'function') {
+    process.send('Worker start');
+  }
 };
 
-if(cluster.isMaster) {
+if(isPrimary) {
   process.env.mainWorker = 1;
   cluster.fork();
   cluster.on('message', (worker, message, handle) => {

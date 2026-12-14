@@ -9,7 +9,9 @@ const flow = appRequire('plugins/flowSaver/flow');
 const manager = appRequire('services/manager');
 const config = appRequire('services/config').all();
 const webguiTag = appRequire('plugins/webgui_tag');
-const { createHash } = require('crypto');
+const { createHash, randomInt: cryptoRandomInt } = require('crypto');
+const ciphers = appRequire('init/ciphers');
+const wgUtils = appRequire('init/wgUtils');
 let acConfig = {};
 if(config.plugins.account_checker && config.plugins.account_checker.use) {
   acConfig = config.plugins.account_checker;
@@ -27,7 +29,8 @@ if(isTelegram) {
 const sleep = time => new Promise(resolve => setTimeout(resolve, time));
 
 const randomInt = max => {
-  return Math.ceil(Math.random() * max % max);
+  if (!max || max <= 1) { return 1; }
+  return cryptoRandomInt(1, Math.floor(max) + 1);
 };
 
 const modifyAccountFlow = async (serverId, accountId, nextCheckTime) => {
@@ -40,31 +43,30 @@ const modifyAccountFlow = async (serverId, accountId, nextCheckTime) => {
 const portList = {};
 const updatePorts = async server => {
   if(!portList[server.id] || Date.now() - portList[server.id].update >= 35 * 1000) {
-    const ports = (await manager.send({ command: 'list' }, {
+    const list = await manager.send({ command: 'list' }, {
       host: server.host,
       port: server.port,
       password: server.password,
-    })).map(m => m.port);
+      hostMode: server.hostMode,
+    });
+    const map = new Map();
+    const ports = [];
+    list.forEach(m => {
+      ports.push(m.port);
+      map.set(+m.port, m);
+    });
     portList[server.id] = {
       ports,
+      map,
       update: Date.now(),
     };
   }
-  return portList[server.id].ports;
+  return portList[server.id];
 };
 
 const isPortExists = async (server, account) => {
-  // const ports = (await manager.send({ command: 'list' }, {
-  //   host: server.host,
-  //   port: server.port,
-  //   password: server.password,
-  // })).map(m => m.port);
-  const ports = await updatePorts(server);
-  if(ports.includes(server.shift + account.port)) {
-    return true;
-  } else {
-    return false;
-  }
+  const info = await updatePorts(server);
+  return info.ports.includes(server.shift + account.port);
 };
 
 const isAccountActive = (server, account) => {
@@ -95,7 +97,6 @@ const isExpired = (server, account) => {
     }
     if(expireTime <= Date.now() || data.create >= Date.now()) {
       if(account.active && account.autoRemove && expireTime + account.autoRemoveDelay < Date.now()) {
-        // knex('account_plugin').delete().where({ id: account.id }).then();
         accountPlugin.delAccount(account.id);
       } else if(account.active && account.autoRemove && expireTime + account.autoRemoveDelay >= Date.now()) {
         modifyAccountFlow(server.id, account.id, expireTime + account.autoRemoveDelay);
@@ -130,11 +131,11 @@ const isBaned = async (server, account) => {
 
 const isOverFlow = async (server, account) => {
   let realFlow = 0;
-  const writeFlow = async (serverId, accountId, flow) => {
+  const writeFlow = async (serverId, accountId, flowVal) => {
     const exists = await knex('account_flow').where({ serverId, accountId }).then(s => s[0]);
     if(exists) {
       await knex('account_flow').update({
-        flow,
+        flow: flowVal,
         checkTime: Date.now(),
         checkFlowTime: Date.now(),
       }).where({ id: exists.id });
@@ -185,25 +186,26 @@ const isOverFlow = async (server, account) => {
 
     const flows = await flow.getFlowFromSplitTimeWithScale(servers.map(m => m.id), account.id, startTime, endTime);
     const serverObj = {};
-    servers.forEach(server => {
-      serverObj[server.id] = server;
+    servers.forEach(srv => {
+      serverObj[srv.id] = srv;
     });
     flows.forEach(flo => {
       flo.forEach(f => {
         if(serverObj[f.id]) {
+          const val = Number(f.sumFlow) || 0;
           if(!serverObj[f.id].flow) {
-            serverObj[f.id].flow = f.sumFlow;
+            serverObj[f.id].flow = val;
           } else {
-            serverObj[f.id].flow += f.sumFlow;
+            serverObj[f.id].flow += val;
           }
         }
       });
     });
     let sumFlow = 0;
     for(const s in serverObj) {
-      const flow = serverObj[s].flow || 0;
-      if(+s === server.id) { realFlow = flow; }
-      sumFlow += Math.ceil(flow * serverObj[s].scale);
+      const flowVal = Number(serverObj[s].flow) || 0;
+      if(+s === server.id) { realFlow = flowVal; }
+      sumFlow += Math.ceil(flowVal * serverObj[s].scale);
     }
 
     const flowPacks = await knex('webgui_flow_pack').where({ accountId: account.id }).whereBetween('createTime', [startTime, endTime]);
@@ -225,7 +227,6 @@ const isOverFlow = async (server, account) => {
 };
 
 const deletePort = async (server, account) => {
-  // console.log(`del ${ server.name } ${ account.port }`);
   const portNumber = server.shift + account.port;
   await manager.send({
     command: 'del',
@@ -234,33 +235,19 @@ const deletePort = async (server, account) => {
     host: server.host,
     port: server.port,
     password: server.password,
-  }).catch();
-};
-
-const runCommand = async cmd => {
-  const exec = require('child_process').exec;
-  return new Promise((resolve, reject) => {
-    exec(cmd, (err, stdout, stderr) => {
-      if(err) {
-        return reject(stderr);
-      } else {
-        return resolve(stdout);
-      }
-    });
-  });
+    hostMode: server.hostMode,
+  }).catch(() => {});
 };
 
 const generateAccountKey = async account => {
-  const privateKey = await runCommand('wg genkey');
-  const publicKey = await runCommand(`echo '${ privateKey.trim() }' | wg pubkey`);
+  const { publicKey, privateKey } = wgUtils.generateKeyPair();
   await knex('account_plugin').update({
-    key: publicKey.trim() + ':' + privateKey.trim(),
+    key: `${publicKey}:${privateKey}`,
   }).where({ id: account.id });
-  return publicKey.trim();
+  return publicKey;
 };
 
 const addPort = async (server, account) => {
-  // console.log(`add ${ server.name } ${ account.port }`);
   if(server.type === 'WireGuard') {
     let publicKey = account.key;
     if(!publicKey) {
@@ -278,7 +265,8 @@ const addPort = async (server, account) => {
       host: server.host,
       port: server.port,
       password: server.password,
-    }).catch();
+      hostMode: server.hostMode,
+    }).catch(() => {});
   } else if(server.type === 'Trojan') {
     const portNumber = account.port;
     const pwd = createHash('sha224')
@@ -292,19 +280,40 @@ const addPort = async (server, account) => {
       host: server.host,
       port: server.port,
       password: server.password,
-    }).catch();
+      hostMode: server.hostMode,
+    }).catch(() => {});
   } else if(server.type === 'Shadowsocks') {
     const portNumber = server.shift + account.port;
+    const resolved = ciphers.resolveEffectiveMethod(account, server);
     await manager.send({
       command: 'add',
       port: portNumber,
       password: account.password,
+      method: resolved.method,
     }, {
       host: server.host,
       port: server.port,
       password: server.password,
-    }).catch();
+      hostMode: server.hostMode,
+    }).catch(() => {});
   }
+};
+
+const syncPort = async (server, account) => {
+  if (server.type !== 'Shadowsocks') { return; }
+  const portNumber = server.shift + account.port;
+  const resolved = ciphers.resolveEffectiveMethod(account, server);
+  await manager.send({
+    command: 'pwd',
+    port: portNumber,
+    password: account.password,
+    method: resolved.method,
+  }, {
+    host: server.host,
+    port: server.port,
+    password: server.password,
+    hostMode: server.hostMode,
+  }).catch(() => {});
 };
 
 const deleteExtraPorts = async serverInfo => {
@@ -313,6 +322,7 @@ const deleteExtraPorts = async serverInfo => {
       host: serverInfo.host,
       port: serverInfo.port,
       password: serverInfo.password,
+      hostMode: serverInfo.hostMode,
     });
     const accounts = await knex('account_plugin').where({});
     const accountObj = {};
@@ -347,41 +357,46 @@ const checkAccount = async (serverId, accountId) => {
       return;
     }
 
-    // 检查当前端口是否存在
-    const exists = await isPortExists(serverInfo, accountInfo);
+    const portInfo = await updatePorts(serverInfo);
+    const targetPort = serverInfo.shift + accountInfo.port;
+    const exists = portInfo.ports.includes(targetPort);
 
-    // 检查账号是否激活
     if(!isAccountActive(serverInfo, accountInfo)) {
       exists && await deletePort(serverInfo, accountInfo);
       return;
     }
 
-    // 检查账号是否包含该服务器
     if(!hasServer(serverInfo, accountInfo)) {
-      // await modifyAccountFlow(serverInfo.id, accountInfo.id, 20 * 60 * 1000 + randomInt(30000));
       exists && await deletePort(serverInfo, accountInfo);
       return;
     }
 
-    // 检查账号是否过期
     if(isExpired(serverInfo, accountInfo)) {
       exists && await deletePort(serverInfo, accountInfo);
       return;
     }
 
-    // 检查账号是否被ban
     if(await isBaned(serverInfo, accountInfo)) {
       exists && await deletePort(serverInfo, accountInfo);
       return;
     }
 
-    // 检查账号是否超流量
     if(await isOverFlow(serverInfo, accountInfo)) {
       exists && await deletePort(serverInfo, accountInfo);
       return;
     }
 
-    !exists && await addPort(serverInfo, accountInfo);
+    if (!exists) {
+      await addPort(serverInfo, accountInfo);
+    } else if (serverInfo.type === 'Shadowsocks') {
+      const remotePort = portInfo.map.get(targetPort);
+      const resolved = ciphers.resolveEffectiveMethod(accountInfo, serverInfo);
+      if (remotePort && (remotePort.password !== accountInfo.password || (remotePort.method && remotePort.method !== resolved.method))) {
+        await syncPort(serverInfo, accountInfo);
+        remotePort.password = accountInfo.password;
+        remotePort.method = resolved.method;
+      }
+    }
   } catch(err) {
     logger.error(err);
   }
@@ -417,14 +432,6 @@ cron.loop(
       .groupBy('account_plugin.id')
       .having('count', '<', servers.length);
 
-      // const accounts = await knex('account_plugin').select([
-      //   'account_plugin.id as id',
-      // ]).crossJoin('server')
-      // .leftJoin('account_flow', function () {
-      //   this
-      //   .on('account_flow.serverId', 'server.id')
-      //   .on('account_flow.accountId', 'account_plugin.id');
-      // }).whereNull('account_flow.id');
       for(const account of accounts) {
         await sleep(sleepTime);
         await accountFlow.add(account.id);
@@ -456,38 +463,39 @@ cron.minute(async () => {
   const servers = await knex('server').select();
   for(const server of servers) {
     const tags = await webguiTag.getTags('server', server.id);
-    const checkServerStatus = async (server, retry = 0) => {
+    const checkServerStatus = async (srv, retry = 0) => {
       try {
         const result = await manager.send({ command: 'version' }, {
-          host: server.host,
-          port: server.port + server.shift,
-          password: server.password,
+          host: srv.host,
+          port: srv.port,
+          password: srv.password,
+          hostMode: srv.hostMode,
         });
         if(result.isGfw && !tags.includes('#_hide') && tags.includes('#autohide')) {
-          await webguiTag.addTags('server', server.id, ['#_hide']);
-          isTelegram && telegram.push(`服务器[${ server.id }][${ server.name }]已离线`);
+          await webguiTag.addTags('server', srv.id, ['#_hide']);
+          isTelegram && telegram.push(`服务器[${ srv.id }][${ srv.name }]已离线`);
         } else if (tags.includes('#_hide')) {
-          await webguiTag.delTags('server', server.id, ['#_hide']);
-          isTelegram && telegram.push(`服务器[${ server.id }][${ server.name }]已重新上线`);
+          await webguiTag.delTags('server', srv.id, ['#_hide']);
+          isTelegram && telegram.push(`服务器[${ srv.id }][${ srv.name }]已重新上线`);
         }
         if(result.isGfw && !tags.includes('#_pause') && tags.includes('#autopause')) {
-          await webguiTag.addTags('server', server.id, ['#_pause']);
+          await webguiTag.addTags('server', srv.id, ['#_pause']);
         } else if (tags.includes('#_pause')) {
-          await webguiTag.delTags('server', server.id, ['#_pause']);
+          await webguiTag.delTags('server', srv.id, ['#_pause']);
         }
       } catch(err) {
         if(retry < 3) {
-          logger.error('server', server.id, server.name, 'retry', retry, err);
+          logger.error('server', srv.id, srv.name, 'retry', retry, err);
           await sleep(10 * 1000);
-          await checkServerStatus(server, retry + 1);
+          await checkServerStatus(srv, retry + 1);
           return;
         }
         if(!tags.includes('#_hide') && tags.includes('#autohide')) {
-          await webguiTag.addTags('server', server.id, ['#_hide']);
-          isTelegram && telegram.push(`服务器[${ server.id }][${ server.name }]已离线`);
+          await webguiTag.addTags('server', srv.id, ['#_hide']);
+          isTelegram && telegram.push(`服务器[${ srv.id }][${ srv.name }]已离线`);
         }
         if(!tags.includes('#_pause') && tags.includes('#autopause')) {
-          await webguiTag.addTags('server', server.id, ['#_pause']);
+          await webguiTag.addTags('server', srv.id, ['#_pause']);
         }
       }
     };
@@ -634,7 +642,7 @@ cron.minute(async () => {
           }));
         }
         if(accounts.length) {
-          await redis.set(`CheckAccount:${ process.uptime() }:${ cluster.worker.id }`, JSON.stringify(accounts.map(account => account.id)), 'EX', 45);
+          await redis.set(`CheckAccount:${ process.uptime() }:${ cluster.worker ? cluster.worker.id : 0 }`, JSON.stringify(accounts.map(account => account.id)), 'EX', 45);
           logger.info(`check ${ accounts.length } accounts, ${ Date.now() - start } ms`);
           if(accounts.length < 30) {
             await sleep((30 - accounts.length) * 1000);

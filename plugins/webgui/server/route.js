@@ -21,13 +21,50 @@ const path = require('path');
 const knex = appRequire('init/knex').knex;
 const config = appRequire('services/config').all();
 
+const { rateLimit } = require('express-rate-limit');
+
+const createLimiter = (windowMs, max) => rateLimit({
+  windowMs,
+  max,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  validate: { trustProxy: false },
+});
+
+const authLimiter = createLimiter(15 * 60 * 1000, 30);
+const emailLimiter = createLimiter(15 * 60 * 1000, 10);
+const subscribeLimiter = createLimiter(5 * 60 * 1000, 60);
+
+const numericParamGuard = (req, res, next, val) => {
+  if (!/^\d+$/.test(String(val))) {
+    return res.status(400).end();
+  }
+  return next();
+};
+
+[
+  'serverId',
+  'accountId',
+  'userId',
+  'noticeId',
+  'orderId',
+  'groupId',
+  'id',
+  'port',
+  'batchNumber',
+  'sourceUserId',
+  'refUserId',
+].forEach(paramName => {
+  app.param(paramName, numericParamGuard);
+});
+
 const isUser = (req, res, next) => {
   if (req.session.type === 'normal') {
     knex('user').where({ id: req.session.user, type: 'normal' }).then(s => s[0]).then(user => {
       if(!user) { return res.status(401).end(); }
       req.userInfo = user;
       return next();
-    }).catch(err => {
+    }).catch(() => {
       return res.status(401).end();
     });
   } else {
@@ -41,7 +78,7 @@ const isAdmin = (req, res, next) => {
       if(!user) { return res.status(401).end(); }
       req.adminInfo = user;
       return next();
-    }).catch(err => {
+    }).catch(() => {
       return res.status(401).end();
     });
   } else {
@@ -50,102 +87,102 @@ const isAdmin = (req, res, next) => {
 };
 
 const isSuperAdmin = (req, res, next) => {
-  if(req.session.user !== 1) { return res.status(401).end(); }
+  if(!req.session || req.session.type !== 'admin') { return res.status(401).end(); }
+  if(req.session.user !== 1) { return res.status(403).end(); }
   next();
 };
 
 app.get('/api/home/login', home.status);
-app.post('/api/home/code', home.sendCode);
+app.get('/api/ciphers', home.getCiphers);
+app.post('/api/home/code', emailLimiter, home.sendCode);
 app.post('/api/home/ref/:refCode', home.visitRef);
-app.post('/api/home/signup', home.signup);
-app.post('/api/home/login', home.login);
-app.post('/api/home/googleLogin', home.googleLogin);
-app.post('/api/home/facebookLogin', home.facebookLogin);
-app.post('/api/home/githubLogin', home.githubLogin);
+app.post('/api/home/signup', authLimiter, home.signup);
+app.post('/api/home/login', authLimiter, home.login);
+app.post('/api/home/googleLogin', authLimiter, home.googleLogin);
+app.post('/api/home/facebookLogin', authLimiter, home.facebookLogin);
+app.post('/api/home/githubLogin', authLimiter, home.githubLogin);
 app.get('/api/home/twitterLogin', home.getTwitterLoginUrl);
-app.post('/api/home/twitterLogin', home.twitterLogin);
-app.post('/api/home/macLogin', home.macLogin);
+app.post('/api/home/twitterLogin', authLimiter, home.twitterLogin);
+app.post('/api/home/macLogin', authLimiter, home.macLogin);
 app.post('/api/home/logout', home.logout);
-app.post('/api/home/password/sendEmail', home.sendResetPasswordEmail);
+app.post('/api/home/password/sendEmail', emailLimiter, home.sendResetPasswordEmail);
 app.get('/api/home/password/reset', home.checkResetPasswordToken);
-app.post('/api/home/password/reset', home.resetPassword);
+app.post('/api/home/password/reset', authLimiter, home.resetPassword);
 
 app.get('/api/admin/server', isAdmin, adminServer.getServers);
-app.get('/api/admin/server/:serverId(\\d+)', isAdmin, adminServer.getOneServer);
+app.get('/api/admin/server/:serverId', isAdmin, adminServer.getOneServer);
 app.post('/api/admin/server', isAdmin, isSuperAdmin, adminServer.addServer);
-app.put('/api/admin/server/:serverId(\\d+)', isAdmin, isSuperAdmin, adminServer.editServer);
-app.delete('/api/admin/server/:serverId(\\d+)', isAdmin, isSuperAdmin, adminServer.deleteServer);
+app.put('/api/admin/server/:serverId', isAdmin, isSuperAdmin, adminServer.editServer);
+app.delete('/api/admin/server/:serverId', isAdmin, isSuperAdmin, adminServer.deleteServer);
 
 app.get('/api/admin/account', isAdmin, admin.getAccount);
 app.post('/api/admin/accountWithPage', isAdmin, admin.getAccountAndPaging);
 app.get('/api/admin/account/online', isAdmin, isSuperAdmin, admin.getOnlineAccount);
-app.get('/api/admin/macAccount', isAdmin, admin.getAllMacAccount);
-app.get('/api/admin/account/port/:port(\\d+)', isAdmin, admin.getAccountByPort);
-app.get('/api/admin/account/:accountId(\\d+)', isAdmin, admin.getOneAccount);
-app.get('/api/admin/account/:serverId(\\d+)/:accountId(\\d+)/ip', isAdmin, admin.getAccountIp);
-app.get('/api/admin/account/:serverId(\\d+)/:accountId(\\d+)/ban', isSuperAdmin, adminAccount.getBanAccount);
-app.post('/api/admin/account/:serverId(\\d+)/:accountId(\\d+)/ban', isSuperAdmin, adminAccount.banAccount);
-app.get('/api/admin/account/ip/:ip', isAdmin, admin.getAccountIpInfo);
-app.get('/api/admin/account/:accountId(\\d+)/ip', isAdmin, admin.getAccountIpFromAllServer);
-app.post('/api/admin/account', isAdmin, isSuperAdmin, admin.addAccount);
 app.get('/api/admin/account/newPort', isAdmin, isSuperAdmin, admin.newPortForAddAccount);
-app.put('/api/admin/account/:accountId(\\d+)/port', isAdmin, isSuperAdmin, admin.changeAccountPort);
-app.put('/api/admin/account/:accountId(\\d+)/data', isAdmin, isSuperAdmin, admin.changeAccountData);
-app.put('/api/admin/account/:accountId(\\d+)/time', isAdmin, isSuperAdmin, admin.changeAccountTime);
-app.delete('/api/admin/account/:accountId(\\d+)', isAdmin, isSuperAdmin, admin.deleteAccount);
-app.post('/api/admin/account/:accountId(\\d+)/resetFlow', isAdmin, isSuperAdmin, admin.resetAccountFlow);
-
 app.get('/api/admin/account/mac', isAdmin, adminAccount.getMacAccount);
 app.post('/api/admin/account/mac/:macAddress', isAdmin, adminAccount.addMacAccount);
 app.put('/api/admin/account/mac', isAdmin, adminAccount.editMacAccount);
 app.delete('/api/admin/account/mac', isAdmin, adminAccount.deleteMacAccount);
+app.get('/api/admin/macAccount', isAdmin, admin.getAllMacAccount);
+app.get('/api/admin/account/port/:port', isAdmin, admin.getAccountByPort);
+app.get('/api/admin/account/ip/:ip', isAdmin, admin.getAccountIpInfo);
+app.get('/api/admin/account/:accountId', isAdmin, admin.getOneAccount);
+app.get('/api/admin/account/:accountId/ip', isAdmin, admin.getAccountIpFromAllServer);
+app.get('/api/admin/account/:accountId/subscribe', isAdmin, user.getAdminAccountSubscribe);
+app.post('/api/admin/account', isAdmin, isSuperAdmin, admin.addAccount);
+app.put('/api/admin/account/:accountId/port', isAdmin, isSuperAdmin, admin.changeAccountPort);
+app.put('/api/admin/account/:accountId/data', isAdmin, isSuperAdmin, admin.changeAccountData);
+app.put('/api/admin/account/:accountId/time', isAdmin, isSuperAdmin, admin.changeAccountTime);
+app.delete('/api/admin/account/:accountId', isAdmin, isSuperAdmin, admin.deleteAccount);
+app.post('/api/admin/account/:accountId/resetFlow', isAdmin, isSuperAdmin, admin.resetAccountFlow);
+app.get('/api/admin/account/:serverId/:accountId/ip', isAdmin, admin.getAccountIp);
+app.get('/api/admin/account/:serverId/:accountId/ban', isAdmin, isSuperAdmin, adminAccount.getBanAccount);
+app.post('/api/admin/account/:serverId/:accountId/ban', isAdmin, isSuperAdmin, adminAccount.banAccount);
 
-app.get('/api/user/account/mac/:macAddress', adminAccount.getMacAccountForUser);
-app.get('/api/user/account/subscribe/:token', adminAccount.getSubscribeAccountForUser);
-app.get('/api/user/notice/mac/:macAddress', adminAccount.getNoticeForUser);
+app.get('/api/user/account/mac/:macAddress', subscribeLimiter, adminAccount.getMacAccountForUser);
+app.get('/api/user/account/subscribe/:token', subscribeLimiter, adminAccount.getSubscribeAccountForUser);
+app.get('/api/user/notice/mac/:macAddress', subscribeLimiter, adminAccount.getNoticeForUser);
 
-app.get('/api/admin/flow/:serverId(\\d+)', isAdmin, adminFlow.getServerFlow);
 app.get('/api/admin/flow/top', isAdmin, adminFlow.getTopFlow);
-app.get('/api/admin/flow/:serverId(\\d+)/lastHour', isAdmin, adminFlow.getServerLastHourFlow);
-app.get('/api/admin/flow/:serverId(\\d+)/user', isAdmin, adminFlow.getServerUserFlow);
-app.get('/api/admin/flow/account/:accountId(\\d+)', isAdmin, adminFlow.getAccountServerFlow);
-app.get('/api/admin/flow/:serverId(\\d+)/:accountId(\\d+)', isAdmin, adminFlow.getServerPortFlow);
-app.get('/api/admin/flow/:serverId(\\d+)/:accountId(\\d+)/lastConnect', isAdmin, adminFlow.getServerPortLastConnect);
+app.get('/api/admin/flow/account/:accountId', isAdmin, adminFlow.getAccountServerFlow);
+app.get('/api/admin/flow/:serverId', isAdmin, adminFlow.getServerFlow);
+app.get('/api/admin/flow/:serverId/lastHour', isAdmin, adminFlow.getServerLastHourFlow);
+app.get('/api/admin/flow/:serverId/user', isAdmin, adminFlow.getServerUserFlow);
+app.get('/api/admin/flow/:serverId/:accountId', isAdmin, adminFlow.getServerPortFlow);
+app.get('/api/admin/flow/:serverId/:accountId/lastConnect', isAdmin, adminFlow.getServerPortLastConnect);
 
 app.get('/api/admin/user', isAdmin, adminUser.getUsers);
 app.post('/api/admin/user/add', isAdmin, adminUser.addUser);
 app.get('/api/admin/user/recentSignUp', isAdmin, admin.getRecentSignUpUsers);
 app.get('/api/admin/user/recentLogin', isAdmin, admin.getRecentLoginUsers);
-
 app.get('/api/admin/user/account', isAdmin, admin.getUserAccount);
-app.get('/api/admin/user/:userId(\\d+)', isAdmin, adminUser.getOneUser);
-app.get('/api/admin/admin/:userId(\\d+)', isAdmin, adminUser.getOneAdmin);
-app.post('/api/admin/user/:userId(\\d+)/sendEmail', isAdmin, admin.sendUserEmail);
-app.put('/api/admin/user/:userId(\\d+)/:accountId(\\d+)', isAdmin, admin.setUserAccount);
-app.delete('/api/admin/user/:userId(\\d+)', isAdmin, admin.deleteUser);
-app.delete('/api/admin/user/:userId(\\d+)/:accountId(\\d+)', isAdmin, admin.deleteUserAccount);
-app.get('/api/admin/user/:accountId(\\d+)/lastConnect', isAdmin, admin.getUserPortLastConnect);
-app.put('/api/admin/user/:userId(\\d+)/comment', isAdmin, isSuperAdmin, adminUser.editUserComment);
+app.get('/api/admin/user/:userId', isAdmin, adminUser.getOneUser);
+app.get('/api/admin/admin/:userId', isAdmin, adminUser.getOneAdmin);
+app.post('/api/admin/user/:userId/sendEmail', isAdmin, admin.sendUserEmail);
+app.put('/api/admin/user/:userId/:accountId', isAdmin, admin.setUserAccount);
+app.delete('/api/admin/user/:userId', isAdmin, admin.deleteUser);
+app.delete('/api/admin/user/:userId/:accountId', isAdmin, admin.deleteUserAccount);
+app.get('/api/admin/user/:accountId/lastConnect', isAdmin, admin.getUserPortLastConnect);
+app.put('/api/admin/user/:userId/comment', isAdmin, isSuperAdmin, adminUser.editUserComment);
 
 app.get('/api/admin/alipay', isAdmin, admin.getOrders);
 app.get('/api/admin/alipay/csv', isAdmin, isSuperAdmin, admin.getCsvOrders);
 app.get('/api/admin/alipay/recentOrder', isAdmin, admin.getRecentOrders);
-app.get('/api/admin/alipay/:userId(\\d+)', isAdmin, admin.getUserOrders);
+app.post('/api/admin/alipay/refund', isAdmin, isSuperAdmin, admin.alipayRefund);
+app.get('/api/admin/alipay/:userId', isAdmin, admin.getUserOrders);
 app.get('/api/admin/paypal', isAdmin, admin.getPaypalOrders);
 app.get('/api/admin/paypal/csv', isAdmin, isSuperAdmin, admin.getPaypalCsvOrders);
 app.get('/api/admin/paypal/recentOrder', isAdmin, admin.getPaypalRecentOrders);
-app.get('/api/admin/paypal/:userId(\\d+)', isAdmin, admin.getPaypalUserOrders);
-
-app.post('/api/admin/alipay/refund', isAdmin, isSuperAdmin, admin.alipayRefund);
+app.get('/api/admin/paypal/:userId', isAdmin, admin.getPaypalUserOrders);
 
 app.get('/api/admin/refOrder', isAdmin, admin.getRefOrders);
-app.get('/api/admin/refOrder/:userId(\\d+)', isAdmin, admin.getUserRefOrders);
+app.get('/api/admin/refOrder/:userId', isAdmin, admin.getUserRefOrders);
 
 app.get('/api/admin/notice', isAdmin, isSuperAdmin, adminNotice.getNotice);
-app.get('/api/admin/notice/:noticeId(\\d+)', isAdmin, isSuperAdmin, adminNotice.getOneNotice);
+app.get('/api/admin/notice/:noticeId', isAdmin, isSuperAdmin, adminNotice.getOneNotice);
 app.post('/api/admin/notice', isAdmin, isSuperAdmin, adminNotice.addNotice);
-app.put('/api/admin/notice/:noticeId(\\d+)', isAdmin, isSuperAdmin, adminNotice.editNotice);
-app.delete('/api/admin/notice/:noticeId(\\d+)', isAdmin, isSuperAdmin, adminNotice.deleteNotice);
+app.put('/api/admin/notice/:noticeId', isAdmin, isSuperAdmin, adminNotice.editNotice);
+app.delete('/api/admin/notice/:noticeId', isAdmin, isSuperAdmin, adminNotice.deleteNotice);
 
 app.get('/api/admin/setting/payment', isAdmin, isSuperAdmin, adminSetting.getPayment);
 app.put('/api/admin/setting/payment', isAdmin, isSuperAdmin, adminSetting.modifyPayment);
@@ -158,43 +195,42 @@ app.put('/api/admin/setting/mail', isAdmin, isSuperAdmin, adminSetting.modifyMai
 app.get('/api/admin/setting/ref', isAdmin, adminSetting.getRef);
 app.put('/api/admin/setting/ref', isAdmin, isSuperAdmin, adminSetting.modifyRef);
 app.get('/api/admin/setting/ref/code', isAdmin, isSuperAdmin, adminSetting.getRefCode);
-app.get('/api/admin/setting/ref/code/:id(\\d+)', isAdmin, isSuperAdmin, adminSetting.getOneRefCode);
-app.put('/api/admin/setting/ref/code/:id(\\d+)', isAdmin, isSuperAdmin, adminSetting.editOneRefCode);
+app.get('/api/admin/setting/ref/code/:id', isAdmin, isSuperAdmin, adminSetting.getOneRefCode);
+app.put('/api/admin/setting/ref/code/:id', isAdmin, isSuperAdmin, adminSetting.editOneRefCode);
 app.get('/api/admin/setting/ref/user', isAdmin, isSuperAdmin, adminSetting.getRefUser);
 app.post('/api/admin/setting/ref/searchSourceUser', isAdmin, isSuperAdmin, adminSetting.searchSourceUser);
 app.post('/api/admin/setting/ref/searchRefUser', isAdmin, isSuperAdmin, adminSetting.searchRefUser);
-app.post('/api/admin/setting/ref/:sourceUserId(\\d+)/:refUserId(\\d+)/:code', isAdmin, isSuperAdmin, adminSetting.setRefForUser);
+app.post('/api/admin/setting/ref/:sourceUserId/:refUserId/:code', isAdmin, isSuperAdmin, adminSetting.setRefForUser);
 app.get('/api/admin/ref/code', isAdmin, user.getRefCode);
 app.get('/api/admin/ref/user', isAdmin, user.getRefUser);
-app.get('/api/admin/ref/user/:userId(\\d+)', isAdmin, admin.getRefUserById);
-app.get('/api/admin/ref/code/:userId(\\d+)', isAdmin, admin.getRefCodeById);
-app.post('/api/admin/ref/code/:userId(\\d+)', isAdmin, admin.addRefCodeForUser);
-app.delete('/api/admin/ref/:sourceUserId(\\d+)/:refUserId(\\d+)', isAdmin, admin.deleteRefUser);
+app.get('/api/admin/ref/user/:userId', isAdmin, admin.getRefUserById);
+app.get('/api/admin/ref/code/:userId', isAdmin, admin.getRefCodeById);
+app.post('/api/admin/ref/code/:userId', isAdmin, admin.addRefCodeForUser);
+app.delete('/api/admin/ref/:sourceUserId/:refUserId', isAdmin, admin.deleteRefUser);
 app.delete('/api/admin/ref/:code', isAdmin, isSuperAdmin, admin.deleteRefCode);
 
-
 app.get('/api/admin/giftcard', isAdmin, adminGiftCard.getOrders);
-app.get('/api/admin/giftcard/:userId(\\d+)', isAdmin, adminGiftCard.getUserOrders);
 app.get('/api/admin/giftcard/list', isAdmin, adminGiftCard.listBatch);
-app.get('/api/admin/giftcard/details/:batchNumber(\\d+)', isAdmin, adminGiftCard.getBatchDetails);
+app.get('/api/admin/giftcard/details/:batchNumber', isAdmin, adminGiftCard.getBatchDetails);
 app.post('/api/admin/giftcard/revoke', isAdmin, adminGiftCard.revokeBatch);
 app.post('/api/admin/giftcard/add', isAdmin, adminGiftCard.addGiftCard);
 app.post('/api/admin/giftcard/use', isAdmin, isSuperAdmin, adminGiftCard.useGiftCardForUser);
+app.get('/api/admin/giftcard/:userId', isAdmin, adminGiftCard.getUserOrders);
 
 app.get('/api/admin/group', isAdmin, adminGroup.getGroups);
-app.get('/api/admin/group/:id(\\d+)', isAdmin, adminGroup.getOneGroup);
+app.get('/api/admin/group/:id', isAdmin, adminGroup.getOneGroup);
 app.post('/api/admin/group', isAdmin, isSuperAdmin, adminGroup.addGroup);
-app.put('/api/admin/group/:id(\\d+)', isAdmin, isSuperAdmin, adminGroup.editGroup);
-app.delete('/api/admin/group/:id(\\d+)', isAdmin, isSuperAdmin, adminGroup.deleteGroup);
-app.post('/api/admin/group/:groupId(\\d+)/:userId(\\d+)', isAdmin, isSuperAdmin, adminGroup.setUserGroup);
+app.put('/api/admin/group/:id', isAdmin, isSuperAdmin, adminGroup.editGroup);
+app.delete('/api/admin/group/:id', isAdmin, isSuperAdmin, adminGroup.deleteGroup);
+app.post('/api/admin/group/:groupId/:userId', isAdmin, isSuperAdmin, adminGroup.setUserGroup);
 
 app.post('/api/admin/setting/changePassword', isAdmin, adminSetting.changePassword);
 
 app.get('/api/admin/order', isAdmin, isSuperAdmin, adminOrder.getOrders);
-app.get('/api/admin/order/:orderId(\\d+)', isAdmin, isSuperAdmin, adminOrder.getOneOrder);
+app.get('/api/admin/order/:orderId', isAdmin, isSuperAdmin, adminOrder.getOneOrder);
 app.post('/api/admin/order', isAdmin, isSuperAdmin, adminOrder.newOrder);
-app.put('/api/admin/order/:orderId(\\d+)', isAdmin, isSuperAdmin, adminOrder.editOrder);
-app.delete('/api/admin/order/:orderId(\\d+)', isAdmin, isSuperAdmin, adminOrder.deleteOrder);
+app.put('/api/admin/order/:orderId', isAdmin, isSuperAdmin, adminOrder.editOrder);
+app.delete('/api/admin/order/:orderId', isAdmin, isSuperAdmin, adminOrder.deleteOrder);
 
 app.get('/api/admin/tag', isAdmin, isSuperAdmin, adminServer.getTags);
 app.put('/api/admin/tag', isAdmin, isSuperAdmin, adminServer.setTags);
@@ -204,15 +240,16 @@ app.get('/api/user/account', isUser, user.getAccount);
 app.get('/api/user/usage', isUser, user.getAccountUsage);
 app.get('/api/user/account/mac', isUser, user.getMacAccount);
 app.post('/api/user/account/mac', isUser, user.addMacAccount);
-app.get('/api/user/account/:accountId(\\d+)', isUser, user.getOneAccount);
-app.put('/api/user/account/:accountId(\\d+)/active', isUser, user.activeAccount);
-app.get('/api/user/account/:accountId(\\d+)/subscribe', isUser, user.getAccountSubscribe);
-app.get('/api/admin/account/:accountId(\\d+)/subscribe', isAdmin, user.getAdminAccountSubscribe);
-app.put('/api/user/account/:accountId(\\d+)/subscribe', isUser, user.updateAccountSubscribe);
+app.post('/api/user/account/upgradeEncryption', isUser, user.upgradeAllAccountsEncryption);
+app.get('/api/user/account/:accountId', isUser, user.getOneAccount);
+app.put('/api/user/account/:accountId/active', isUser, user.activeAccount);
+app.get('/api/user/account/:accountId/subscribe', isUser, user.getAccountSubscribe);
+app.put('/api/user/account/:accountId/subscribe', isUser, user.updateAccountSubscribe);
+app.post('/api/user/account/:accountId/upgradeEncryption', isUser, user.upgradeAccountEncryption);
 app.get('/api/user/server', isUser, user.getServers);
-app.get('/api/user/flow/:serverId(\\d+)/:accountId(\\d+)', isUser, user.getServerPortFlow);
-app.get('/api/user/flow/:serverId(\\d+)/:accountId(\\d+)/lastConnect', isUser, user.getServerPortLastConnect);
-app.put('/api/user/:accountId(\\d+)/password', isUser, user.changeShadowsocksPassword);
+app.get('/api/user/flow/:serverId/:accountId', isUser, user.getServerPortFlow);
+app.get('/api/user/flow/:serverId/:accountId/lastConnect', isUser, user.getServerPortLastConnect);
+app.put('/api/user/:accountId/password', isUser, user.changeShadowsocksPassword);
 app.get('/api/user/multiServerFlow', isUser, user.getMultiServerFlowStatus);
 
 app.get('/api/user/status/alipay', isUser, user.getAlipayStatus);
@@ -380,7 +417,7 @@ app.get('/serviceworker.js', async (req, res) => {
   }
 });
 
-app.get('*', (req, res) => {
+app.get('/{*splat}', (req, res) => {
   res.redirect('/');
 });
 

@@ -7,7 +7,7 @@ exports.addGiftCard = async (req, resp) => {
   const count = Number(req.body.count);
   const orderId = Number(req.body.orderId);
   const comment = req.body.comment;
-  if (count === NaN || orderId === NaN || count === 0) {
+  if (Number.isNaN(count) || Number.isNaN(orderId) || count <= 0) {
     resp.status(400).send('Bad parameters').end();
     return;
   }
@@ -22,7 +22,7 @@ exports.addGiftCard = async (req, resp) => {
 
 exports.revokeBatch = async (req, resp) => {
   const batchNumber = Number(req.body.batchNumber);
-  if (req.body.batchNumber != null && batchNumber !== NaN) {
+  if (req.body.batchNumber != null && !Number.isNaN(batchNumber)) {
     try {
       await giftcard.revokeBatch(batchNumber);
       resp.send('success');
@@ -46,13 +46,13 @@ exports.listBatch = async (req, res) => {
 
 exports.getBatchDetails = async (req, resp) => {
   const batchNumber = Number(req.params.batchNumber);
-  if (req.params.batchNumber != null && batchNumber !== NaN) {
+  if (req.params.batchNumber != null && !Number.isNaN(batchNumber)) {
     try {
       const details = await giftcard.getBatchDetails(batchNumber);
       if (details != null)
         resp.send(details);
       else
-        resp.send(404).end();
+        resp.status(404).end();
     } catch (err) {
       logger.error(`无法查询批次 ${batchNumber}：${err.toString()}`);
       resp.status(500).end();

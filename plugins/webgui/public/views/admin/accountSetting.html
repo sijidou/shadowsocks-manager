@@ -116,6 +116,19 @@
             <md-list>
                 <md-list-item>
                     <div class="md-list-item-text" style="width: 100%;" layout="row" layout-align="space-between center">
+                        <div flex="50" translate>新账号默认加密方式</div>
+                        <div flex="50" layout="row" layout-align="end center">
+                            <md-select ng-model="accountData.defaultMethod" aria-label="defaultMethod">
+                                <md-option ng-repeat="m in defaultMethods" ng-value="m.value">{{ m.label | translate }}</md-option>
+                            </md-select>
+                        </div>
+                    </div>
+                </md-list-item>
+            </md-list>
+            <md-divider ></md-divider>
+            <md-list>
+                <md-list-item>
+                    <div class="md-list-item-text" style="width: 100%;" layout="row" layout-align="space-between center">
                         <div flex="75" translate>随机分配端口号</div>
                         <div flex layout="row" layout-align="end center"><md-switch ng-model="accountData.port.random" aria-label="isRandomPort"></md-switch></div>
                     </div>

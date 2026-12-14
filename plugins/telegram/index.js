@@ -1,7 +1,9 @@
 const log4js = require('log4js');
 const logger = log4js.getLogger('telegram');
 
-const rp = require('request-promise');
+const https = require('https');
+const axios = require('axios');
+const httpsAgent = new https.Agent({ minVersion: 'TLSv1.2' });
 const knex = appRequire('init/knex').knex;
 const _ = require('lodash');
 const config = appRequire('services/config').all();
@@ -44,17 +46,17 @@ const getUpdateId = async () => {
 
 const getMessages = async (updateId) => {
   try {
-    const result = await rp({
-      method: 'GET',
-      uri: url + 'getUpdates',
-      qs: {
+    const response = await axios.get(url + 'getUpdates', {
+      params: {
         offset: updateId,
         timeout: 30,
       },
-      simple: false,
+      httpsAgent,
+      timeout: 35000,
+      validateStatus: () => true,
     });
-    const data = JSON.parse(result);
-    if(data.ok && data.result.length) {
+    const data = typeof response.data === 'string' ? JSON.parse(response.data) : response.data;
+    if(data && data.ok && data.result && data.result.length) {
       return data.result;
     } else {
       return;
@@ -66,15 +68,15 @@ const getMessages = async (updateId) => {
 };
 
 const sendMessage = (text, chat_id, reply_to_message_id) => {
-  return rp({
-    method: 'GET',
-    uri: url + 'sendMessage',
-    qs: {
+  return axios.get(url + 'sendMessage', {
+    params: {
       chat_id,
       text,
       reply_to_message_id,
     },
-    simple: false,
+    httpsAgent,
+    timeout: 15000,
+    validateStatus: () => true,
   });
 };
 

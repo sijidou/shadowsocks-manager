@@ -1,6 +1,55 @@
 const app = angular.module('app');
+const window = require('window');
+
+const AEAD_2022_KEY_BYTES = {
+  '2022-blake3-aes-256-gcm': 32,
+  '2022-blake3-aes-128-gcm': 16,
+  '2022-blake3-chacha20-poly1305': 32,
+  '2022-blake3-chacha8-poly1305': 32,
+};
 
 app.factory('userApi', ['$q', '$http', ($q, $http) => {
+  const isAead2022Method = method => Boolean(method && AEAD_2022_KEY_BYTES[method]);
+
+  const generateAead2022Key = method => {
+    const bytesLen = AEAD_2022_KEY_BYTES[method] || 32;
+    const bytes = new Uint8Array(bytesLen);
+    window.crypto.getRandomValues(bytes);
+    let binary = '';
+    for(let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return window.btoa(binary);
+  };
+
+  const isValidAead2022Key = (method, key) => {
+    const expected = AEAD_2022_KEY_BYTES[method];
+    if(!expected) { return true; }
+    if(typeof key !== 'string' || !key) { return false; }
+    try {
+      const trimmed = key.trim();
+      const decoded = window.atob(trimmed);
+      return decoded.length === expected && window.btoa(decoded) === trimmed;
+    } catch(err) {
+      return false;
+    }
+  };
+
+  const shouldShowUpgradePrompt = config => {
+    if(!config || !config.encryptionUpgrade || !config.encryptionUpgrade.needsUpgrade) {
+      return false;
+    }
+    try {
+      if(window.sessionStorage.getItem('ssmgr_upgrade_snoozed') === '1') {
+        return false;
+      }
+      if(config.id && window.localStorage.getItem(`ssmgr_upgrade_dismissed_${ config.id }`) === '1') {
+        return false;
+      }
+    } catch(err) {}
+    return true;
+  };
+
   let userAccountPromise = null;
   const getUserAccount = () => {
     if(userAccountPromise && !userAccountPromise.$$state.status) {
@@ -20,10 +69,25 @@ app.factory('userApi', ['$q', '$http', ($q, $http) => {
     return userAccountPromise;
   };
 
-  const changeShadowsocksPassword = (accountId, password) => {
+  const changeShadowsocksPassword = (accountId, password, method) => {
     return $http.put(`/api/user/${ accountId }/password`, {
       password,
+      method,
     });
+  };
+
+  const upgradeAccountEncryption = (accountId, options = {}) => {
+    return $http.post(`/api/user/account/${ accountId }/upgradeEncryption`, options)
+      .then(success => success.data);
+  };
+
+  const upgradeAllAccountsEncryption = (options = {}) => {
+    return $http.post('/api/user/account/upgradeEncryption', options)
+      .then(success => success.data);
+  };
+
+  const getCiphers = () => {
+    return $http.get('/api/ciphers').then(success => success.data);
   };
 
   const changePassword = (password, newPassword) => {
@@ -48,6 +112,7 @@ app.factory('userApi', ['$q', '$http', ($q, $http) => {
             return;
           }
           a.password = success.data.password;
+          a.method = success.data.method;
           a.data = success.data.data;
           a.type = success.data.type;
         });
@@ -87,9 +152,16 @@ app.factory('userApi', ['$q', '$http', ($q, $http) => {
   };
 
   return {
+    isAead2022Method,
+    generateAead2022Key,
+    isValidAead2022Key,
+    shouldShowUpgradePrompt,
     getServerPortData,
     getUserAccount,
     changeShadowsocksPassword,
+    upgradeAccountEncryption,
+    upgradeAllAccountsEncryption,
+    getCiphers,
     changePassword,
     updateAccount,
     getNotice,

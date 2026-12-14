@@ -1,7 +1,7 @@
 const macAccount = appRequire('plugins/macAccount/index');
 const account = appRequire('plugins/account/index');
-const dns = require('dns');
-const net = require('net');
+const netUtils = appRequire('init/netUtils');
+const ciphers = appRequire('init/ciphers');
 const knex = appRequire('init/knex').knex;
 const flowPlugin = appRequire('plugins/flowSaver/flow');
 const moment = require('moment');
@@ -23,7 +23,7 @@ exports.addMacAccount = (req, res) => {
   const userId = req.body.userId;
   const accountId = req.body.accountId;
   const serverId = req.body.serverId;
-  macAccount.newAccount(mac, userId, serverId, accountId).then(success => {
+  macAccount.newAccount(mac, userId, serverId, accountId).then(() => {
     res.send('success');
   }).catch(err => {
     console.log(err);
@@ -34,10 +34,9 @@ exports.addMacAccount = (req, res) => {
 exports.editMacAccount = (req, res) => {
   const id = req.body.id;
   const mac = formatMacAddress(req.body.macAddress);
-  const userId = req.body.userId;
   const accountId = req.body.accountId;
   const serverId = req.body.serverId;
-  macAccount.editAccount(id, mac, serverId, accountId).then(success => {
+  macAccount.editAccount(id, mac, serverId, accountId).then(() => {
     res.send('success');
   }).catch(err => {
     console.log(err);
@@ -47,7 +46,7 @@ exports.editMacAccount = (req, res) => {
 
 exports.deleteMacAccount = (req, res) => {
   const accountId = +req.query.id;
-  macAccount.deleteAccount(accountId).then(success => {
+  macAccount.deleteAccount(accountId).then(() => {
     res.send('success');
   }).catch(err => {
     console.log(err);
@@ -57,7 +56,7 @@ exports.deleteMacAccount = (req, res) => {
 
 exports.getMacAccountForUser = (req, res) => {
   const mac = req.params.macAddress;
-  const ip = req.headers['x-real-ip'] || req.connection.remoteAddress;
+  const ip = req.ip;
   const noPassword = !!(+req.query.noPassword);
   const noFlow = !!(+req.query.noFlow);
   const type = req.query.type || 'Shadowsocks';
@@ -75,7 +74,7 @@ exports.getMacAccountForUser = (req, res) => {
 
 exports.getNoticeForUser = (req, res) => {
   const mac = req.params.macAddress;
-  const ip = req.headers['x-real-ip'] || req.connection.remoteAddress;
+  const ip = req.ip;
   macAccount
   .getNoticeForUser(mac.toLowerCase(), ip)
   .then(success => {
@@ -94,7 +93,7 @@ exports.banAccount = (req, res) => {
     serverId,
     accountId,
     time,
-  }).then(success => {
+  }).then(() => {
     res.send('success');
   }).catch(err => {
     console.log(err);
@@ -120,33 +119,6 @@ const isMacAddress = str => {
   return str.match(/^([A-Fa-f0-9]{2}[:-]?){5}[A-Fa-f0-9]{2}$/);
 };
 
-const getAddress = (address, ip) => {
-  let myAddress = address;
-  if(address.indexOf(':') >= 0) {
-    const hosts = address.split(':');
-    const number = Math.ceil(Math.random() * (hosts.length - 1));
-    myAddress = hosts[number];
-  }
-  if(!ip) {
-    return Promise.resolve(myAddress);
-  }
-  if(net.isIP(myAddress)) {
-    return Promise.resolve(myAddress);
-  }
-  return new Promise((resolve, reject) => {
-    dns.lookup(myAddress, (err, ip, family) => {
-      if(err) {
-        return resolve(myAddress);
-      }
-      return resolve(ip);
-    });
-  });
-};
-
-const urlsafeBase64 = str => {
-  return Buffer.from(str).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
-};
-
 exports.getSubscribeAccountForUser = async (req, res) => {
   try {
     const ssr = req.query.ssr;
@@ -155,7 +127,7 @@ exports.getSubscribeAccountForUser = async (req, res) => {
     const resolveIp = +req.query.ip;
     const showFlow = +req.query.flow;
     const token = req.params.token;
-    const ip = req.headers['x-real-ip'] || req.connection.remoteAddress;
+    const ip = req.ip;
     let subscribeAccount = {};
     let trojanServers = [];
     if(isMacAddress(token)) {
@@ -173,14 +145,11 @@ exports.getSubscribeAccountForUser = async (req, res) => {
       trojanServers = accounts.server.filter(server => server.type === 'Trojan');
     }
     for(const s of subscribeAccount.server) {
-      s.host = await getAddress(s.host, resolveIp);
+      s.host = await netUtils.resolveClientAddress(s, !!resolveIp);
+      s.effectiveMethod = ciphers.resolveEffectiveMethod(subscribeAccount.account, s).method;
     }
     for(const s of trojanServers) {
-      if (s.host.split(':').length !== 1) {
-        const hosts = s.host.split(':');
-        const number = Math.ceil(Math.random() * (hosts.length - 1));
-        s.host = hosts[number];
-      }
+      s.host = await netUtils.resolveClientAddress(s, !!resolveIp);
     }
     const baseSetting = await knex('webguiSetting').where({
       key: 'base'
@@ -195,7 +164,7 @@ exports.getSubscribeAccountForUser = async (req, res) => {
           id: s.id,
           server: s.host,
           port: subscribeAccount.account.port + s.shift,
-          encryption: s.method,
+          encryption: s.effectiveMethod || s.method,
           remarks: s.name,
         };
       }),
@@ -206,6 +175,7 @@ exports.getSubscribeAccountForUser = async (req, res) => {
         name: '',
         host: 'localhost',
         method: 'chacha20-ietf-poly1305',
+        effectiveMethod: 'chacha20-ietf-poly1305',
         shift: 0,
         id: 0,
       };
@@ -219,7 +189,7 @@ exports.getSubscribeAccountForUser = async (req, res) => {
       ssdInfo.expiry = moment(expire).format('YYYY-MM-DD HH:mm:ss');
 
       const remain = expire - Date.now();
-      const insert = { 
+      const insert = {
         ...template,
         subscribeName: remain <= 0
                       ? '已过期'
@@ -233,12 +203,6 @@ exports.getSubscribeAccountForUser = async (req, res) => {
       const insertFlow = { ...template };
       if(subscribeAccount.account.multiServerFlow) {
         const flow = subscribeAccount.account.data.flow;
-        const time = {
-          '2': 7 * 24 * 3600000,
-          '3': 30 * 24 * 3600000,
-          '4': 24 * 3600000,
-          '5': 3600000,
-        };
         let from = subscribeAccount.account.data.create;
         let to = subscribeAccount.account.data.create + time[subscribeAccount.account.type];
         while(to <= Date.now()) {
@@ -265,7 +229,7 @@ exports.getSubscribeAccountForUser = async (req, res) => {
           } else if (input < P) {
             return (input / T).toFixed(3) + 'TB';
           } else {
-            return input;
+            return (input / P).toFixed(3) + 'PB';
           }
         };
         insertFlow.subscribeName = `${toFlowString(currentFlow)} / ${toFlowString(flow)} (${(currentFlow*100/flow).toFixed(1)}%)`;
@@ -286,31 +250,37 @@ exports.getSubscribeAccountForUser = async (req, res) => {
         ...subscribeAccount.server.map(server => server.subscribeName || server.name),
         ...trojanServers.map(server => server.subscribeName || server.name),
       ];
+      const hasIpv6Node = [...subscribeAccount.server, ...trojanServers].some(
+        s => netUtils.isIPv6(s.host) || s.hostMode === 'ipv6'
+      );
       const generatedConfig = {
         ...clashConfig,
+        ...(hasIpv6Node ? { ipv6: true } : {}),
         proxies: [
           ...subscribeAccount.server.map(server => ({
-            cipher: server.method,
+            cipher: server.effectiveMethod || server.method,
             name: server.subscribeName || server.name,
             password: String(subscribeAccount.account.password),
             port: subscribeAccount.account.port + server.shift,
-            server: server.host,
+            server: netUtils.stripBrackets(server.host),
             type: 'ss',
-            ...(server.pluginOptions ? JSON.parse(server.pluginOptions.replace(/\${port}/g, subscribeAccount.account.port+server.shift))['clash'] : {})
+            ...(netUtils.isIPv6(server.host) || server.hostMode === 'ipv6' ? { ipv6: true } : {}),
+            ...(server.pluginOptions ? JSON.parse(server.pluginOptions.replace(/\${port}/g, subscribeAccount.account.port + server.shift))['clash'] : {})
           })),
           ...trojanServers.map(server => ({
             name: server.subscribeName || server.name,
             type: 'trojan',
-            server: server.host,
+            server: netUtils.stripBrackets(server.host),
             port: server.tjPort,
             password: `${subscribeAccount.account.port}:${subscribeAccount.account.password}`,
+            ...(netUtils.isIPv6(server.host) || server.hostMode === 'ipv6' ? { ipv6: true } : {}),
           }))
         ],
         'proxy-groups': clashConfig['proxy-groups'].map(group => {
           if (!group.proxies.includes('placeholder')) {
             return group;
           } else {
-            let proxies = group.proxies.slice();
+            const proxies = group.proxies.slice();
             proxies.splice(group.proxies.indexOf('placeholder'), 1, ...proxyNames);
             return {
               ...group,
@@ -319,7 +289,7 @@ exports.getSubscribeAccountForUser = async (req, res) => {
           }
         })
       };
-      return res.send(yaml.safeDump(generatedConfig));
+      return res.send(yaml.dump(generatedConfig, { lineWidth: -1 }));
     }
     if(type === 'mellow') {
       const template = [
@@ -341,7 +311,9 @@ exports.getSubscribeAccountForUser = async (req, res) => {
         '8.8.8.8',
       ].join('\n')
       .replace('@{SERVERS}', subscribeAccount.server.map(s => {
-        return `${s.subscribeName || s.name}, ss, ss://${s.method}:${subscribeAccount.account.password}@${s.host}:${(subscribeAccount.account.port +  + s.shift)}\n`;
+        const effMethod = s.effectiveMethod || s.method;
+        const fmtHost = netUtils.formatHostForUrl(s.host);
+        return `${s.subscribeName || s.name}, ss, ss://${effMethod}:${subscribeAccount.account.password}@${fmtHost}:${(subscribeAccount.account.port + s.shift)}\n`;
       }).join(''))
       .replace('@{GROUP}', 'allServers, ' + subscribeAccount.server.map(s => {
         return `${s.subscribeName || s.name}`;
@@ -353,10 +325,10 @@ exports.getSubscribeAccountForUser = async (req, res) => {
         return {
           id: s.id,
           remarks: s.name,
-          server: s.host,
+          server: netUtils.stripBrackets(s.host),
           server_port: subscribeAccount.account.port + s.shift,
           password: subscribeAccount.account.password,
-          method: s.method,
+          method: s.effectiveMethod || s.method,
         };
       });
       return res.json({
@@ -367,20 +339,32 @@ exports.getSubscribeAccountForUser = async (req, res) => {
     }
     if(type === 'shadowrocket') {
       const ssServers = subscribeAccount.server.map(s => {
-        const base64string = `${s.method}:${subscribeAccount.account.password}@${s.host}:${subscribeAccount.account.port + s.shift}`;
-        return `ss://${Buffer.from(base64string).toString('base64')}#${encodeURIComponent(s.subscribeName || s.name)}`;
+        const effMethod = s.effectiveMethod || s.method;
+        return netUtils.buildSsUrl(
+          effMethod,
+          subscribeAccount.account.password,
+          s.host,
+          subscribeAccount.account.port + s.shift,
+          s.subscribeName || s.name
+        );
       });
-      const tjServers = trojanServers.map(s => 
-        `trojan://${encodeURIComponent(`${subscribeAccount.account.port}:${subscribeAccount.account.password}`)}@${s.host}:${s.tjPort}#${encodeURIComponent(s.subscribeName || s.name)}`
+      const tjServers = trojanServers.map(s =>
+        `trojan://${encodeURIComponent(`${subscribeAccount.account.port}:${subscribeAccount.account.password}`)}@${netUtils.formatHostForUrl(s.host)}:${s.tjPort}#${encodeURIComponent(s.subscribeName || s.name)}`
       );
       return res.send(Buffer.from([...ssServers, ...tjServers].join('\r\n')).toString('base64'));
     }
     const result = subscribeAccount.server.map(s => {
-      if(type === 'potatso') {
-        return 'ss://' + Buffer.from(s.method + ':' + subscribeAccount.account.password + '@' + s.host + ':' + (subscribeAccount.account.port + s.shift)).toString('base64') + '#' + (s.subscribeName || s.name);
-      } else if(type === 'ssr') {
-        return 'ssr://' + urlsafeBase64(s.host + ':' + (subscribeAccount.account.port + s.shift) + ':origin:' + s.method + ':plain:' + urlsafeBase64(subscribeAccount.account.password) +  '/?obfsparam=&remarks=' + urlsafeBase64(s.subscribeName || s.name) + '&group=' + urlsafeBase64(baseSetting.title));
+      const effMethod = s.effectiveMethod || s.method;
+      if(type === 'ssr') {
+        return 'ssr://' + netUtils.urlsafeBase64(netUtils.stripBrackets(s.host) + ':' + (subscribeAccount.account.port + s.shift) + ':origin:' + effMethod + ':plain:' + netUtils.urlsafeBase64(subscribeAccount.account.password) + '/?obfsparam=&remarks=' + netUtils.urlsafeBase64(s.subscribeName || s.name) + '&group=' + netUtils.urlsafeBase64(baseSetting.title));
       }
+      return netUtils.buildSsUrl(
+        effMethod,
+        subscribeAccount.account.password,
+        s.host,
+        subscribeAccount.account.port + s.shift,
+        s.subscribeName || s.name
+      );
     }).join('\r\n');
     return res.send(Buffer.from(result).toString('base64'));
   } catch (err) {

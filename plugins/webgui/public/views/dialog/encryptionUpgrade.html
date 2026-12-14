@@ -1,0 +1,68 @@
+<md-dialog aria-label="AEAD-2022 加密升级" ng-style="setDialogWidth()">
+  <md-toolbar>
+    <div class="md-toolbar-tools">
+      <h2 translate>升级到 AEAD-2022 加密</h2>
+      <span flex></span>
+      <md-button class="md-icon-button" ng-click="publicInfo.remindLater()" ng-if="publicInfo.status === 'show'">
+        <md-icon class="material-icons" aria-label="Close">close</md-icon>
+      </md-button>
+    </div>
+  </md-toolbar>
+  <div ng-if="publicInfo.status === 'loading'" layout="row" layout-align="center center" layout-margin layout-padding>
+    <md-progress-circular md-mode="indeterminate" class="md-accent"></md-progress-circular>
+  </div>
+  <md-dialog-content ng-if="publicInfo.status !== 'loading'">
+    <div class="md-dialog-content" ng-if="publicInfo.status === 'show'">
+      <p style="margin-top: 0; line-height: 1.6;">
+        {{ '检测到您当前使用的连接仍在使用旧版加密或短密码，目前通过过渡兼容模式仍可正常连接。' | translate }}
+        {{ '推荐升级为更安全的 AEAD-2022 加密算法并生成高强度 Base64 密钥；升级后请同步更新客户端配置或重新拉取订阅。' | translate }}
+      </p>
+      <md-input-container class="md-block">
+        <label translate>目标加密方式</label>
+        <md-select ng-model="publicInfo.method" ng-change="publicInfo.onMethodChange()">
+          <md-option ng-repeat="m in publicInfo.methods" ng-value="m">{{m}}</md-option>
+        </md-select>
+      </md-input-container>
+      <md-radio-group ng-model="publicInfo.mode" style="margin-bottom: 12px;">
+        <md-radio-button value="random" class="md-primary">{{ '生成高强度随机密钥（推荐）' | translate }}</md-radio-button>
+        <md-radio-button value="derive" class="md-primary">{{ '基于原密码平滑派生符合长度的密钥' | translate }}</md-radio-button>
+      </md-radio-group>
+      <div ng-if="publicInfo.account && publicInfo.mode === 'random'" layout="row" layout-align="space-between center">
+        <md-input-container class="md-block" flex>
+          <label translate>新连接密钥</label>
+          <input type="text" ng-model="publicInfo.customPassword" style="font-family: monospace; font-size: 12px;">
+        </md-input-container>
+        <md-button class="md-primary" ng-click="publicInfo.regenerateKey()">{{ '重新生成' | translate }}</md-button>
+      </div>
+      <div ng-if="publicInfo.errorMessage" style="color: #d32f2f; font-size: 13px; margin-top: 6px;">
+        {{ publicInfo.errorMessage }}
+      </div>
+    </div>
+    <div class="md-dialog-content" ng-if="publicInfo.status === 'success'">
+      <div style="color: #2e7d32; font-weight: 500; margin-bottom: 10px;" translate>升级到 AEAD-2022 加密成功</div>
+      <p style="font-size: 13px; color: #555;" translate>请在客户端重新导入二维码或刷新订阅链接以应用新密钥：</p>
+      <div ng-repeat="r in publicInfo.upgradedResults" style="background: #f5f5f5; padding: 8px 10px; border-radius: 4px; margin-bottom: 8px; font-family: monospace; font-size: 12px; word-break: break-all;">
+        <div>ID #{{r.id}} — {{r.method}}</div>
+        <div>Key: {{r.password}}</div>
+      </div>
+    </div>
+    <div class="md-dialog-content" ng-if="publicInfo.status === 'error'">
+      <div style="color: #d32f2f; margin-bottom: 8px;" translate>升级加密方式失败</div>
+      <div style="font-size: 13px; color: #555;">{{ publicInfo.errorMessage }}</div>
+    </div>
+  </md-dialog-content>
+  <md-dialog-actions layout="row" layout-wrap layout-align="end center" ng-if="publicInfo.status !== 'loading'">
+    <md-button ng-click="publicInfo.keepLegacy()" ng-if="publicInfo.status === 'show'">
+      {{ '暂不升级（保留旧加密）' | translate }}
+    </md-button>
+    <md-button ng-click="publicInfo.remindLater()" ng-if="publicInfo.status === 'show'">
+      {{ '稍后提醒' | translate }}
+    </md-button>
+    <md-button class="md-raised md-primary" ng-click="publicInfo.upgradeNow()" ng-if="publicInfo.status === 'show'">
+      {{ '立即升级' | translate }}
+    </md-button>
+    <md-button class="md-primary" ng-click="publicInfo.close()" ng-if="publicInfo.status === 'success' || publicInfo.status === 'error'">
+      {{ '确定' | translate }}
+    </md-button>
+  </md-dialog-actions>
+</md-dialog>

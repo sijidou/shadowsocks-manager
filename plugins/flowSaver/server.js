@@ -1,5 +1,6 @@
 const knex = appRequire('init/knex').knex;
 const manager = appRequire('services/manager');
+const netUtils = appRequire('init/netUtils');
 const accountFlow = appRequire('plugins/account/accountFlow');
 
 const add = async options => {
@@ -8,6 +9,8 @@ const add = async options => {
     name,
     comment = '',
     host,
+    hostMode = 'auto',
+    clientHost = '',
     port,
     password,
     method,
@@ -19,11 +22,18 @@ const add = async options => {
     tjPort,
     pluginOptions,
   } = options;
+  const cleanHost = netUtils.stripBrackets(host);
+  const cleanClientHost = netUtils.stripBrackets(clientHost);
+  const normalizedHostMode = netUtils.normalizeHostMode(
+    hostMode || (netUtils.isIPv6(cleanHost) ? 'ipv6' : 'auto')
+  );
   const [ serverId ] = await knex('server').insert({
     type,
     name,
     comment,
-    host,
+    host: cleanHost,
+    hostMode: normalizedHostMode,
+    clientHost: cleanClientHost,
     port,
     password,
     method,
@@ -39,12 +49,11 @@ const add = async options => {
   return [ serverId ];
 };
 
-const del = (id) => {
-  return knex.transaction(trx => {
-    return knex('server').transacting(trx).where({ id }).delete()
-    .then(() => knex('saveFlow').transacting(trx).where({ id }).delete())
-    .then(trx.commit)
-    .catch(trx.rollback);
+const del = async id => {
+  await knex.transaction(async trx => {
+    await trx('server').where({ id }).delete();
+    await trx('saveFlow').where({ id }).delete();
+    await trx('account_flow').where({ serverId: id }).delete();
   });
 };
 
@@ -52,23 +61,29 @@ const edit = async options => {
   const {
     id,
     type = 'Shadowsocks',
-    name, host, port, password, method, scale = 1, comment = '', shift = 0,
+    name, host, hostMode = 'auto', clientHost = '', port, password, method, scale = 1, comment = '', shift = 0,
     key, net, wgPort, tjPort, pluginOptions,
     check,
   } = options;
+  const cleanHost = netUtils.stripBrackets(host);
+  const cleanClientHost = netUtils.stripBrackets(clientHost);
+  const normalizedHostMode = netUtils.normalizeHostMode(
+    hostMode || (netUtils.isIPv6(cleanHost) ? 'ipv6' : 'auto')
+  );
   const serverInfo = await knex('server').where({ id }).then(s => s[0]);
-  if(serverInfo.shift !== shift) {
+  if(serverInfo && serverInfo.shift !== shift) {
     const accounts = await knex('account_plugin').where({});
-    (async server => {
-      for(account of accounts) {
+    (async srv => {
+      for(const account of accounts) {
         await manager.send({
           command: 'del',
-          port: account.port + server.shift,
+          port: account.port + srv.shift,
         }, {
-          host: server.host,
-          port: server.port,
-          password: server.password,
-        }).catch();
+          host: srv.host,
+          port: srv.port,
+          password: srv.password,
+          hostMode: srv.hostMode,
+        }).catch(() => {});
       }
     })(serverInfo);
   }
@@ -77,7 +92,9 @@ const edit = async options => {
     type,
     name,
     comment,
-    host,
+    host: cleanHost,
+    hostMode: normalizedHostMode,
+    clientHost: cleanClientHost,
     port,
     password,
     method,
@@ -97,6 +114,8 @@ const list = async (options = {}) => {
     'type',
     'name',
     'host',
+    'hostMode',
+    'clientHost',
     'port',
     'password',
     'method',
@@ -118,9 +137,10 @@ const list = async (options = {}) => {
         host: server.host,
         port: server.port,
         password: server.password,
+        hostMode: server.hostMode,
       }).then(success => {
         return { status: success.version, isGfw: success.isGfw, number: success.number || 1, index };
-      }).catch(error => {
+      }).catch(() => {
         return { status: -1, index };
       });
     };

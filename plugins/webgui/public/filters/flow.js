@@ -7,18 +7,19 @@ app.filter('flow', function() {
   const T = 1000 * 1000 * 1000 * 1000;
   const P = 1000 * 1000 * 1000 * 1000 * 1000;
   return function(input) {
-    if (input < K) {
-      return input + ' B';
-    } else if (input < M) {
-      return (input / K).toFixed(1) + ' KB';
-    } else if (input < G) {
-      return (input / M).toFixed(1) + ' MB';
-    } else if (input < T) {
-      return (input / G).toFixed(2) + ' GB';
-    } else if (input < P) {
-      return (input / T).toFixed(3) + ' TB';
+    const num = Number(input) || 0;
+    if (num < K) {
+      return num + ' B';
+    } else if (num < M) {
+      return (num / K).toFixed(1) + ' KB';
+    } else if (num < G) {
+      return (num / M).toFixed(1) + ' MB';
+    } else if (num < T) {
+      return (num / G).toFixed(2) + ' GB';
+    } else if (num < P) {
+      return (num / T).toFixed(3) + ' TB';
     } else {
-      return input;
+      return (num / P).toFixed(3) + ' PB';
     }
   };
 });
@@ -34,7 +35,7 @@ app.filter('flowStr2Num', function() {
       return 0;
     } else if(Number.isInteger(+input)) {
       return +input;
-    }else if(input.match(/^\d{1,}.?\d{0,}[Kk]$/)) {
+    } else if(input.match(/^\d{1,}.?\d{0,}[Kk]$/)) {
       return +input.substr(0, input.length - 1) * K;
     } else if(input.match(/^\d{1,}.?\d{0,}[Mm]$/)) {
       return +input.substr(0, input.length - 1) * M;
@@ -42,7 +43,9 @@ app.filter('flowStr2Num', function() {
       return +input.substr(0, input.length - 1) * G;
     } else if(input.match(/^\d{1,}.?\d{0,}[Tt]$/)) {
       return +input.substr(0, input.length - 1) * T;
-    } else  {
+    } else if(input.match(/^\d{1,}.?\d{0,}[Pp]$/)) {
+      return +input.substr(0, input.length - 1) * P;
+    } else {
       return 1;
     }
   };
@@ -55,18 +58,34 @@ app.filter('flowNum2Str', function() {
   const T = 1000 * 1000 * 1000 * 1000;
   const P = 1000 * 1000 * 1000 * 1000 * 1000;
   return function(input) {
-    if (input < K) {
-      return input.toString();
-    } else if (input < M) {
-      return +(input / K).toFixed(1) + 'K';
-    } else if (input < G) {
-      return +(input / M).toFixed(1) + 'M';
-    } else if (input < T) {
-      return +(input / G).toFixed(2) + 'G';
-    } else if (input < P) {
-      return +(input / T).toFixed(3) + 'T';
+    const num = Number(input) || 0;
+    if (num < K) {
+      return num.toString();
+    } else if (num < M) {
+      return +(num / K).toFixed(1) + 'K';
+    } else if (num < G) {
+      return +(num / M).toFixed(1) + 'M';
+    } else if (num < T) {
+      return +(num / G).toFixed(2) + 'G';
+    } else if (num < P) {
+      return +(num / T).toFixed(3) + 'T';
     } else {
-      return input.toString();
+      return +(num / P).toFixed(3) + 'P';
     }
+  };
+});
+
+app.filter('formatHost', function() {
+  return function(host, hostMode) {
+    if (!host) { return ''; }
+    const str = String(host).trim();
+    if (hostMode === 'domain') { return str; }
+    if (hostMode === 'ipv6' || (str.match(/:/g) || []).length >= 2) {
+      return str.startsWith('[') ? str : `[${ str }]`;
+    }
+    if (str.includes(':')) {
+      return str.split(':')[0];
+    }
+    return str;
   };
 });
