@@ -1,33 +1,58 @@
 <md-dialog aria-label="subscribe dialog">
     <md-dialog-content>
-        <div class="md-dialog-content">
+        <div class="md-dialog-content" style="max-width: 520px;">
             <div ng-if="!publicInfo.updateSubscribePage">
-                <div style="word-wrap: break-word; color: #666; font-size: 0.8em; max-width: 480px; height: 55px;">{{ publicInfo.subscribeLink }}</div>
-                <div style="margin-top: 15px; margin-bottom: 15px;" translate>请选择订阅链接类型：</div>
-                <md-radio-group ng-model="publicInfo.linkType" layout="row" layout-wrap layout-align="start center" ng-change="{{ changeLinkType() }}">
-                    <md-radio-button ng-repeat="type in publicInfo.types" value="{{ type }}">
-                        <div style="margin: 3px;">{{ type }}</div>
+                <div style="word-break: break-all; color: #555; background: #f5f5f5; padding: 10px 12px; border-radius: 4px; font-size: 0.8em; max-width: 480px; min-height: 44px;">{{ publicInfo.subscribeLink }}</div>
+                <div style="margin-top: 15px; margin-bottom: 10px;" translate>请选择订阅链接类型：</div>
+                <md-radio-group ng-model="publicInfo.linkType" layout="row" layout-wrap layout-align="start center" ng-change="changeLinkType()">
+                    <md-radio-button ng-repeat="type in publicInfo.types" ng-value="type.id">
+                        <div style="margin: 3px 10px 3px 0;">{{ type.label }}</div>
                     </md-radio-button>
                 </md-radio-group>
-                <md-checkbox style="margin-top: 15px;" ng-model="publicInfo.ip" ng-change="changeLinkType()" ng-true-value="1" ng-false-value="0">{{ '将域名转换为IP地址' | translate }}</md-checkbox>
-                <md-checkbox ng-model="publicInfo.flow" ng-change="changeLinkType()" ng-true-value="1" ng-false-value="0">{{ '显示流量信息' | translate }}</md-checkbox>
-                <md-dialog-actions layout="row" layout-align="center center" style="margin-top: 25px;">
-                    <md-button class="md-primary" ngclipboard data-clipboard-text="{{ publicInfo.subscribeLink }}" ngclipboard-success="toast(e);">
-                        复制链接
+                <md-input-container class="md-block" ng-if="publicInfo.linkType === 'android'" style="margin-top: 16px; margin-bottom: 4px;">
+                    <label translate>分流模式 (Android 路由)</label>
+                    <md-select ng-model="publicInfo.androidRoute" ng-change="changeLinkType()">
+                        <md-option ng-repeat="route in publicInfo.androidRoutes" ng-value="route.id">{{ route.label | translate }}</md-option>
+                    </md-select>
+                </md-input-container>
+                <md-input-container class="md-block" ng-if="publicInfo.linkType === 'sing-box'" style="margin-top: 16px; margin-bottom: 4px;">
+                    <label translate>入站模式 (sing-box)</label>
+                    <md-select ng-model="publicInfo.singboxInbound" ng-change="changeLinkType()">
+                        <md-option ng-repeat="mode in publicInfo.singboxInbounds" ng-value="mode.id">{{ mode.label | translate }}</md-option>
+                    </md-select>
+                </md-input-container>
+                <div layout="row" layout-wrap style="margin-top: 12px;">
+                    <md-checkbox style="margin-right: 16px;" ng-model="publicInfo.ip" ng-change="changeLinkType()" ng-true-value="'1'" ng-false-value="'0'">{{ '将域名转换为IP地址' | translate }}</md-checkbox>
+                    <md-checkbox ng-model="publicInfo.flow" ng-change="changeLinkType()" ng-true-value="'1'" ng-false-value="'0'">{{ '显示流量信息' | translate }}</md-checkbox>
+                </div>
+                <div ng-if="publicInfo.linkType === 'shadowrocket'" style="margin-top: 10px; padding: 10px 12px; background: #fafafa; border: 1px solid #e0e0e0; border-radius: 4px;">
+                    <div style="font-size: 0.85em; font-weight: 500; margin-bottom: 6px;" translate>Shadowrocket 分流规则配置 (.conf)</div>
+                    <div style="word-break: break-all; font-size: 0.75em; color: #666; margin-bottom: 6px;">{{ publicInfo.shadowrocketConfLink }}</div>
+                    <div layout="row" layout-wrap layout-align="start center">
+                        <md-button class="md-primary" style="margin-left: 0;" ngclipboard data-clipboard-text="{{ publicInfo.shadowrocketConfLink }}" ngclipboard-success="toast();" translate>复制规则链接</md-button>
+                        <md-button class="md-primary" ng-href="{{ publicInfo.shadowrocketConfImportLink }}" translate>一键导入规则</md-button>
+                    </div>
+                </div>
+                <md-dialog-actions layout="row" layout-wrap layout-align="center center" style="margin-top: 18px;">
+                    <md-button class="md-primary" ngclipboard data-clipboard-text="{{ publicInfo.subscribeLink }}" ngclipboard-success="toast();">
+                        {{ '复制链接' | translate }}
+                    </md-button>
+                    <md-button ng-if="publicInfo.importLink" class="md-primary" ng-href="{{ publicInfo.importLink }}">
+                        {{ '一键导入客户端' | translate }}
                     </md-button>
                     <md-button ng-if="publicInfo.userType === 'user'" class="md-primary" ng-click="publicInfo.toUpdateSubscribePage()">
-                        更换链接
+                        {{ '更换链接' | translate }}
                     </md-button>
                 </md-dialog-actions>
             </div>
             <div ng-if="publicInfo.updateSubscribePage">
-                若更换链接，原有的订阅链接将失效，是否继续？
+                <span translate>若更换链接，原有的订阅链接将失效，是否继续？</span>
                 <md-dialog-actions layout="row" layout-align="center center" style="margin-top: 25px;">
                     <md-button class="md-primary" ng-click="publicInfo.updateSubscribePage = false">
-                        取消
+                        {{ '取消' | translate }}
                     </md-button>
                     <md-button class="md-primary" ng-click="publicInfo.updateLink()">
-                        继续
+                        {{ '继续' | translate }}
                     </md-button>
                 </md-dialog-actions>
             </div>

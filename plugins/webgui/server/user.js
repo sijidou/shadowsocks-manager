@@ -190,7 +190,7 @@ exports.getServers = async (req, res) => {
     const userId = req.session.user;
     let servers = await knex('server').select([
       'id', 'type', 'host', 'hostMode', 'clientHost', 'name', 'method',
-      'scale', 'comment', 'shift', 'key', 'net', 'wgPort', 'tjPort',
+      'scale', 'comment', 'shift', 'key', 'net', 'wgPort', 'tjPort', 'pluginOptions',
     ]).orderBy('name');
     servers = servers.map(server => ({
       ...server,

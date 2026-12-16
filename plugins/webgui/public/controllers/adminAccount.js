@@ -4,7 +4,10 @@ const AEAD_2022_METHODS = [
   '2022-blake3-aes-256-gcm',
   '2022-blake3-aes-128-gcm',
   '2022-blake3-chacha20-poly1305',
+];
+const REMOVED_AEAD_2022_METHODS = [
   '2022-blake3-chacha8-poly1305',
+  '2022-blake3-chacha12-poly1305',
 ];
 
 app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http', 'accountSortDialog','$timeout', 'adminApi', '$localStorage',
@@ -170,13 +173,16 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
     const resolveMethodState = (server, account) => {
       const accountMethod = account && account.method && account.method !== 'inherit' ? account.method : null;
       const serverMethod = server && server.method ? server.method : 'aes-256-gcm';
-      const targetMethod = accountMethod || serverMethod || 'aes-256-gcm';
+      let targetMethod = accountMethod || serverMethod || 'aes-256-gcm';
+      if(REMOVED_AEAD_2022_METHODS.includes(targetMethod)) {
+        targetMethod = '2022-blake3-chacha20-poly1305';
+      }
       if(userApi.isAead2022Method(targetMethod)) {
         if(account && userApi.isValidAead2022Key(targetMethod, account.password)) {
           return { method: targetMethod, isFallback: false };
         }
         return {
-          method: userApi.isAead2022Method(serverMethod) ? 'aes-256-gcm' : serverMethod,
+          method: (userApi.isAead2022Method(serverMethod) || REMOVED_AEAD_2022_METHODS.includes(serverMethod)) ? 'aes-256-gcm' : serverMethod,
           isFallback: true,
         };
       }
@@ -252,6 +258,46 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
         return String.fromCharCode('0x' + p1);
       }));
     };
+    const urlsafeBase64Encode = str => {
+      return base64Encode(str).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+    };
+    const parseSip003Plugin = (rawPluginOptions, port) => {
+      if(!rawPluginOptions) { return ''; }
+      const substituted = String(rawPluginOptions).trim().replace(/\$\{port\}/g, String(port));
+      if(!substituted) { return ''; }
+      try {
+        const parsed = JSON.parse(substituted);
+        if(parsed && typeof parsed === 'object') {
+          if(typeof parsed.sip003 === 'string' && parsed.sip003.trim()) {
+            return parsed.sip003.trim();
+          }
+          const pluginName = parsed.plugin || (parsed.clash && parsed.clash.plugin);
+          if(pluginName) {
+            if(parsed.plugin_opts) {
+              return `${ pluginName };${ parsed.plugin_opts }`;
+            }
+            const clashOpts = parsed.clash && parsed.clash['plugin-opts'];
+            if(clashOpts && typeof clashOpts === 'object') {
+              const parts = [pluginName];
+              if(clashOpts.mode === 'websocket') {
+                if(clashOpts.tls) { parts.push('tls'); }
+                if(clashOpts.host) { parts.push(`host=${ clashOpts.host }`); }
+                if(clashOpts.path) { parts.push(`path=${ clashOpts.path }`); }
+              } else if(clashOpts.mode === 'tls' || clashOpts.mode === 'http') {
+                parts.push(`obfs=${ clashOpts.mode }`);
+                if(clashOpts.host) { parts.push(`obfs-host=${ clashOpts.host }`); }
+              }
+              return parts.join(';');
+            }
+            return String(pluginName);
+          }
+          return '';
+        }
+      } catch(err) {
+        // fall through to plain SIP003 string
+      }
+      return substituted;
+    };
     $scope.createQrCode = (server, account) => {
       if(!server) { return ''; }
       if(server.type === 'WireGuard') {
@@ -271,10 +317,10 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
         const method = resolveMethodState(server, account).method;
         const host = formatHostForUrl(server.host);
         const port = account.port + server.shift;
-        if(userApi.isAead2022Method(method)) {
-          return `ss://${ base64Encode(method + ':' + account.password) }@${ host }:${ port }#${ encodeURIComponent(server.name || '') }`;
-        }
-        return 'ss://' + base64Encode(method + ':' + account.password + '@' + host + ':' + port);
+        const pluginStr = parseSip003Plugin(server.pluginOptions, port);
+        const userinfo = urlsafeBase64Encode(`${ method }:${ account.password }`);
+        const pluginQuery = pluginStr ? `/?plugin=${ encodeURIComponent(pluginStr) }` : '';
+        return `ss://${ userinfo }@${ host }:${ port }${ pluginQuery }#${ encodeURIComponent(server.name || '') }`;
       } else if(server.type === 'Trojan') {
         return 'trojan://' + encodeURIComponent(account.port + ':' + account.password) + '@' + formatHostForUrl(server.host) + ':' + server.tjPort + '#' + encodeURIComponent(server.name);
       }
@@ -769,12 +815,16 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
       $scope.account.port = success[1].data.port;
       $scope.account.password = success[1].data.password;
       const curr = success[1].data.method || 'inherit';
-      $scope.account.method = curr;
+      const isRemovedMethod = REMOVED_AEAD_2022_METHODS.includes(curr);
       $scope.originalMethod = curr;
-      $scope.isLockedAead2022 = userApi.isAead2022Method(curr);
+      $scope.isLockedAead2022 = userApi.isAead2022Method(curr) || isRemovedMethod;
+      $scope.account.method = isRemovedMethod ? '2022-blake3-chacha20-poly1305' : curr;
       $scope.accountMethods = $scope.isLockedAead2022
         ? [...AEAD_2022_METHODS]
         : [curr, ...AEAD_2022_METHODS];
+      if(isRemovedMethod && !userApi.isValidAead2022Key($scope.account.method, $scope.account.password)) {
+        $scope.account.password = userApi.generateAead2022Key($scope.account.method);
+      }
       $scope.account.cleanFlow = false;
       $scope.account.autoRemove = success[1].data.autoRemove;
       $scope.account.autoRemoveDelay = success[1].data.autoRemoveDelay;

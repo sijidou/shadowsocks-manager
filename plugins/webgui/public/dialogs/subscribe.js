@@ -3,16 +3,22 @@ const window = require('window');
 const cdn = window.cdn || '';
 
 app.factory('subscribeDialog', [ '$mdDialog', '$http', 'configManager', ($mdDialog, $http, configManager) => {
-  const publicInfo = { linkType: 'android', ip: '0', flow: '0' };
+  const publicInfo = {
+    linkType: 'shadowrocket',
+    ip: '0',
+    flow: '1',
+    androidRoute: 'bypass-lan-china',
+    singboxInbound: 'tun',
+  };
   const config = configManager.getConfig();
   publicInfo.userType = config.status === 'admin' ? 'admin' : 'user';
   publicInfo.updateSubscribePage = false;
   const hide = () => {
     return $mdDialog.hide()
-    .then(success => {
+    .then(() => {
       dialogPromise = null;
       return;
-    }).catch(err => {
+    }).catch(() => {
       dialogPromise = null;
       return;
     });
@@ -33,38 +39,92 @@ app.factory('subscribeDialog', [ '$mdDialog', '$http', 'configManager', ($mdDial
     }
     return false;
   };
+  const encodeBase64Url = str => {
+    const bytes = new TextEncoder().encode(String(str));
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 1) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  };
   const dialog = {
     templateUrl: `${ cdn }/public/views/dialog/subscribe.html`,
     escapeToClose: false,
     locals: { bind: publicInfo },
     bindToController: true,
-    controller: ['$scope', '$mdMedia', '$mdDialog', 'bind', 'configManager', '$mdToast', function($scope, $mdMedia, $mdDialog, bind, configManager, $mdToast) {
+    controller: ['$scope', 'bind', 'configManager', '$mdToast', function($scope, bind, configManager, $mdToast) {
       $scope.publicInfo = bind;
       $scope.publicInfo.types = [
-        'android', 'shadowrocket', 'potatso', 'ssr', 'ssd', 'clash', 'mellow',
+        { id: 'shadowrocket', label: 'Shadowrocket' },
+        { id: 'clash', label: 'Clash / Mihomo' },
+        { id: 'sing-box', label: 'sing-box' },
+        { id: 'android', label: 'shadowsocks-android (SIP008)' },
+        { id: 'sip002', label: 'SIP002 (ss://)' },
       ];
-      const config = configManager.getConfig();
+      $scope.publicInfo.androidRoutes = [
+        { id: 'bypass-lan-china', label: '绕过局域网与中国大陆 (推荐)' },
+        { id: 'bypass-china', label: '绕过中国大陆' },
+        { id: 'bypass-lan', label: '绕过局域网' },
+        { id: 'gfwlist', label: 'GFWList 模式' },
+        { id: 'all', label: '全局代理' },
+      ];
+      $scope.publicInfo.singboxInbounds = [
+        { id: 'tun', label: 'TUN 全局模式 (推荐)' },
+        { id: 'mixed', label: 'Mixed 本地代理端口 (2080)' },
+      ];
+      const currentConfig = configManager.getConfig();
+      const baseOrigin = (currentConfig.site || window.location.origin || '').replace(/\/+$/, '');
+      const updateLinks = () => {
+        const info = $scope.publicInfo;
+        if(!info.token) {
+          info.subscribeLink = '';
+          info.shadowrocketConfLink = '';
+          info.shadowrocketConfImportLink = '';
+          info.importLink = '';
+          return;
+        }
+        const baseSub = `${ baseOrigin }/api/user/account/subscribe/${ info.token }`;
+        let query = `type=${ encodeURIComponent(info.linkType) }&ip=${ info.ip }&flow=${ info.flow }`;
+        if(info.linkType === 'android' && info.androidRoute) {
+          query += `&route=${ encodeURIComponent(info.androidRoute) }`;
+        }
+        if(info.linkType === 'sing-box' && info.singboxInbound) {
+          query += `&inbound=${ encodeURIComponent(info.singboxInbound) }`;
+        }
+        info.subscribeLink = `${ baseSub }?${ query }`;
+        info.shadowrocketConfLink = `${ baseSub }?type=shadowrocket-conf`;
+        info.shadowrocketConfImportLink = `shadowrocket://config/add/${ info.shadowrocketConfLink }`;
+        if(info.linkType === 'shadowrocket') {
+          info.importLink = `shadowrocket://add/sub://${ encodeBase64Url(info.subscribeLink) }`;
+        } else if(info.linkType === 'clash') {
+          info.importLink = `clash://install-config?url=${ encodeURIComponent(info.subscribeLink) }`;
+        } else if(info.linkType === 'sing-box') {
+          info.importLink = `sing-box://import-remote-profile?url=${ encodeURIComponent(info.subscribeLink) }`;
+        } else {
+          info.importLink = '';
+        }
+      };
       $scope.publicInfo.toUpdateSubscribePage = () => {
         $scope.publicInfo.updateSubscribePage = true;
       };
       $scope.changeLinkType = () => {
-        $scope.publicInfo.subscribeLink = `${ config.site }/api/user/account/subscribe/${ $scope.publicInfo.token }?type=${ $scope.publicInfo.linkType }&ip=${ $scope.publicInfo.ip}&flow=${ $scope.publicInfo.flow}`;
+        updateLinks();
       };
       $scope.publicInfo.getSubscribe().then(success => {
         $scope.publicInfo.token = success.data.subscribe;
-        $scope.publicInfo.subscribeLink = `${ config.site }/api/user/account/subscribe/${ $scope.publicInfo.token }?type=${ $scope.publicInfo.linkType }&ip=${ $scope.publicInfo.ip}&flow=${ $scope.publicInfo.flow}`;
+        updateLinks();
       });
       $scope.publicInfo.updateLink = () => {
         $scope.publicInfo.updateSubscribe().then(success => {
           $scope.publicInfo.token = success.data.subscribe;
-          $scope.publicInfo.subscribeLink = `${ config.site }/api/user/account/subscribe/${ $scope.publicInfo.token }?type=${ $scope.publicInfo.linkType }&ip=${ $scope.publicInfo.ip}&flow=${ $scope.publicInfo.flow}`;
+          updateLinks();
           $scope.publicInfo.updateSubscribePage = false;
         });
       };
-      $scope.toast = () => {
+      $scope.toast = message => {
         $mdToast.show(
           $mdToast.simple()
-            .textContent('链接已复制到剪贴板')
+            .textContent(message || '链接已复制到剪贴板')
             .position('top right')
             .hideDelay(3000)
         );
@@ -78,6 +138,7 @@ app.factory('subscribeDialog', [ '$mdDialog', '$http', 'configManager', ($mdDial
       return dialogPromise;
     }
     publicInfo.accountId = accountId;
+    publicInfo.updateSubscribePage = false;
     dialogPromise = $mdDialog.show(dialog);
     return dialogPromise;
   };

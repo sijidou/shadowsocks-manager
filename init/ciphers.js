@@ -21,13 +21,12 @@ const AEAD_2022_CIPHERS = {
     category: 'aead-2022',
     recommended: true,
   },
-  '2022-blake3-chacha8-poly1305': {
-    name: '2022-blake3-chacha8-poly1305',
-    keyBytes: 32,
-    category: 'aead-2022',
-    recommended: false,
-  },
 };
+
+const REMOVED_AEAD_2022_METHODS = [
+  '2022-blake3-chacha8-poly1305',
+  '2022-blake3-chacha12-poly1305',
+];
 
 const MODERN_AEAD_METHODS = [
   'aes-256-gcm',
@@ -103,6 +102,27 @@ const resolveEffectiveMethod = (account, server, fallbackMethod = DEFAULT_FALLBA
   const serverMethod = server && server.method ? server.method : fallbackMethod;
   const targetMethod = accountMethod || serverMethod || fallbackMethod;
 
+  if (REMOVED_AEAD_2022_METHODS.includes(targetMethod)) {
+    const mappedMethod = '2022-blake3-chacha20-poly1305';
+    if (account && isValidAead2022Key(mappedMethod, account.password)) {
+      return {
+        method: mappedMethod,
+        targetMethod: mappedMethod,
+        isFallback: false,
+        needsUpgrade: true,
+      };
+    }
+    const safeFallback = (isAead2022(serverMethod) || REMOVED_AEAD_2022_METHODS.includes(serverMethod))
+      ? fallbackMethod
+      : (serverMethod || fallbackMethod);
+    return {
+      method: safeFallback,
+      targetMethod: mappedMethod,
+      isFallback: true,
+      needsUpgrade: true,
+    };
+  }
+
   if (isAead2022(targetMethod)) {
     if (account && isValidAead2022Key(targetMethod, account.password)) {
       return {
@@ -112,7 +132,9 @@ const resolveEffectiveMethod = (account, server, fallbackMethod = DEFAULT_FALLBA
         needsUpgrade: false,
       };
     }
-    const safeFallback = isAead2022(serverMethod) ? fallbackMethod : (serverMethod || fallbackMethod);
+    const safeFallback = (isAead2022(serverMethod) || REMOVED_AEAD_2022_METHODS.includes(serverMethod))
+      ? fallbackMethod
+      : (serverMethod || fallbackMethod);
     return {
       method: safeFallback,
       targetMethod,
@@ -132,12 +154,12 @@ const resolveEffectiveMethod = (account, server, fallbackMethod = DEFAULT_FALLBA
 const validateMethodTransition = (currentMethod, nextMethod) => {
   const curr = (currentMethod && currentMethod !== 'inherit') ? currentMethod : null;
   const next = (nextMethod && nextMethod !== 'inherit') ? nextMethod : null;
-  if (isAead2022(curr)) {
+  if (isAead2022(curr) || REMOVED_AEAD_2022_METHODS.includes(curr)) {
     if (!isAead2022(next)) {
       return {
         ok: false,
         code: 'DOWNGRADE_FORBIDDEN',
-        reason: '已启用 AEAD-2022 加密，不支持退回旧版不安全加密方式',
+        reason: '已启用 AEAD-2022 加密（或原加密算法已停用），仅支持切换至标准 AEAD-2022 加密方式',
       };
     }
     return { ok: true };
@@ -158,6 +180,7 @@ const validateMethodTransition = (currentMethod, nextMethod) => {
 module.exports = {
   AEAD_2022_CIPHERS,
   AEAD_2022_METHODS,
+  REMOVED_AEAD_2022_METHODS,
   MODERN_AEAD_METHODS,
   LEGACY_STREAM_METHODS,
   ALL_METHODS,

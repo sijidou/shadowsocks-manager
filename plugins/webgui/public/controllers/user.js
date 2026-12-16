@@ -338,6 +338,46 @@ app
         return String.fromCharCode('0x' + p1);
       }));
     };
+    const urlsafeBase64Encode = str => {
+      return base64Encode(str).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+    };
+    const parseSip003Plugin = (rawPluginOptions, port) => {
+      if(!rawPluginOptions) { return ''; }
+      const substituted = String(rawPluginOptions).trim().replace(/\$\{port\}/g, String(port));
+      if(!substituted) { return ''; }
+      try {
+        const parsed = JSON.parse(substituted);
+        if(parsed && typeof parsed === 'object') {
+          if(typeof parsed.sip003 === 'string' && parsed.sip003.trim()) {
+            return parsed.sip003.trim();
+          }
+          const pluginName = parsed.plugin || (parsed.clash && parsed.clash.plugin);
+          if(pluginName) {
+            if(parsed.plugin_opts) {
+              return `${ pluginName };${ parsed.plugin_opts }`;
+            }
+            const clashOpts = parsed.clash && parsed.clash['plugin-opts'];
+            if(clashOpts && typeof clashOpts === 'object') {
+              const parts = [pluginName];
+              if(clashOpts.mode === 'websocket') {
+                if(clashOpts.tls) { parts.push('tls'); }
+                if(clashOpts.host) { parts.push(`host=${ clashOpts.host }`); }
+                if(clashOpts.path) { parts.push(`path=${ clashOpts.path }`); }
+              } else if(clashOpts.mode === 'tls' || clashOpts.mode === 'http') {
+                parts.push(`obfs=${ clashOpts.mode }`);
+                if(clashOpts.host) { parts.push(`obfs-host=${ clashOpts.host }`); }
+              }
+              return parts.join(';');
+            }
+            return String(pluginName);
+          }
+          return '';
+        }
+      } catch(err) {
+        // fall through to plain SIP003 string
+      }
+      return substituted;
+    };
     const formatHostForUrl = host => {
       if(!host) { return ''; }
       if(host.indexOf(':') >= 0 && !host.startsWith('[')) {
@@ -345,15 +385,19 @@ app
       }
       return host;
     };
+    const REMOVED_AEAD_2022 = ['2022-blake3-chacha8-poly1305', '2022-blake3-chacha12-poly1305'];
     const resolveClientMethod = (server, account) => {
       const accountMethod = account && account.method && account.method !== 'inherit' ? account.method : null;
       const serverMethod = server && server.method ? server.method : 'aes-256-gcm';
-      const targetMethod = accountMethod || serverMethod || 'aes-256-gcm';
+      let targetMethod = accountMethod || serverMethod || 'aes-256-gcm';
+      if(REMOVED_AEAD_2022.includes(targetMethod)) {
+        targetMethod = '2022-blake3-chacha20-poly1305';
+      }
       if(userApi.isAead2022Method(targetMethod)) {
         if(account && userApi.isValidAead2022Key(targetMethod, account.password)) {
           return targetMethod;
         }
-        return userApi.isAead2022Method(serverMethod) ? 'aes-256-gcm' : serverMethod;
+        return (userApi.isAead2022Method(serverMethod) || REMOVED_AEAD_2022.includes(serverMethod)) ? 'aes-256-gcm' : serverMethod;
       }
       return targetMethod;
     };
@@ -377,10 +421,10 @@ app
         const method = resolveClientMethod(server, account);
         const host = formatHostForUrl(server.host);
         const port = account.port + server.shift;
-        if(userApi.isAead2022Method(method)) {
-          return `ss://${ base64Encode(method + ':' + account.password) }@${ host }:${ port }#${ encodeURIComponent(server.name || '') }`;
-        }
-        return 'ss://' + base64Encode(method + ':' + account.password + '@' + host + ':' + port);
+        const pluginStr = parseSip003Plugin(server.pluginOptions, port);
+        const userinfo = urlsafeBase64Encode(`${ method }:${ account.password }`);
+        const pluginQuery = pluginStr ? `/?plugin=${ encodeURIComponent(pluginStr) }` : '';
+        return `ss://${ userinfo }@${ host }:${ port }${ pluginQuery }#${ encodeURIComponent(server.name || '') }`;
       } else if(server.type === 'Trojan') {
         return 'trojan://' + encodeURIComponent(account.port + ':' + account.password) + '@' + formatHostForUrl(server.host) + ':' + server.tjPort + '#' + encodeURIComponent(server.name);
       }

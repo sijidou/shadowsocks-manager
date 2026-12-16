@@ -29,6 +29,7 @@ setDefaultValue('account', {
     isEnable: true,
   },
   multiServerFlow: false,
+  subscribe: true,
   defaultMethod: ciphers.DEFAULT_2022_METHOD,
   port: {
     start: 50000,

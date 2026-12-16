@@ -10,17 +10,20 @@ describe('init/ciphers AEAD-2022 & smooth migration', () => {
       '2022-blake3-aes-256-gcm',
       '2022-blake3-aes-128-gcm',
       '2022-blake3-chacha20-poly1305',
-      '2022-blake3-chacha8-poly1305',
     ]);
     assert.equal(ciphers.isAead2022('2022-blake3-aes-256-gcm'), true);
     assert.equal(ciphers.isAead2022('2022-blake3-aes-128-gcm'), true);
+    assert.equal(ciphers.isAead2022('2022-blake3-chacha20-poly1305'), true);
+    assert.equal(ciphers.isAead2022('2022-blake3-chacha8-poly1305'), false);
+    assert.equal(ciphers.isAead2022('2022-blake3-chacha12-poly1305'), false);
     assert.equal(ciphers.isAead2022('aes-256-gcm'), false);
     assert.equal(ciphers.isLegacyStreamCipher('aes-256-cfb'), true);
     assert.equal(ciphers.isLegacyStreamCipher('2022-blake3-aes-256-gcm'), false);
 
     assert.equal(ciphers.getRequiredKeyBytes('2022-blake3-aes-256-gcm'), 32);
     assert.equal(ciphers.getRequiredKeyBytes('2022-blake3-chacha20-poly1305'), 32);
-    assert.equal(ciphers.getRequiredKeyBytes('2022-blake3-chacha8-poly1305'), 32);
+    assert.equal(ciphers.getRequiredKeyBytes('2022-blake3-chacha8-poly1305'), null);
+    assert.equal(ciphers.getRequiredKeyBytes('2022-blake3-chacha12-poly1305'), null);
     assert.equal(ciphers.getRequiredKeyBytes('2022-blake3-aes-128-gcm'), 16);
     assert.equal(ciphers.getRequiredKeyBytes('aes-256-gcm'), null);
   });
@@ -66,7 +69,7 @@ describe('init/ciphers AEAD-2022 & smooth migration', () => {
     assert.equal(ciphers.isValidAead2022Key('2022-blake3-aes-128-gcm', k128), true);
   });
 
-  it('resolves smooth fallback and upgraded methods accurately', () => {
+  it('resolves smooth fallback, removed chacha8/12 mapping, and upgraded methods accurately', () => {
     const key32 = ciphers.generateAead2022Key('2022-blake3-aes-256-gcm');
     const key16 = ciphers.generateAead2022Key('2022-blake3-aes-128-gcm');
 
@@ -125,16 +128,46 @@ describe('init/ciphers AEAD-2022 & smooth migration', () => {
         needsUpgrade: true,
       }
     );
+
+    // Removed chacha8/chacha12 with valid 32B key smoothly map to 2022-blake3-chacha20-poly1305
+    for (const removed of ciphers.REMOVED_AEAD_2022_METHODS) {
+      assert.deepEqual(
+        ciphers.resolveEffectiveMethod(
+          { password: key32, method: removed },
+          { method: '2022-blake3-aes-256-gcm' }
+        ),
+        {
+          method: '2022-blake3-chacha20-poly1305',
+          targetMethod: '2022-blake3-chacha20-poly1305',
+          isFallback: false,
+          needsUpgrade: true,
+        }
+      );
+
+      // Removed chacha8/chacha12 with short legacy password fall back to aes-256-gcm
+      assert.deepEqual(
+        ciphers.resolveEffectiveMethod(
+          { password: 'short-legacy-password', method: removed },
+          { method: '2022-blake3-aes-256-gcm' }
+        ),
+        {
+          method: 'aes-256-gcm',
+          targetMethod: '2022-blake3-chacha20-poly1305',
+          isFallback: true,
+          needsUpgrade: true,
+        }
+      );
+    }
   });
 
-  it('enforces one-way AEAD-2022 transitions and blocks downgrades or legacy switching', () => {
+  it('enforces one-way AEAD-2022 transitions and locks removed chacha8/12 ciphers', () => {
     // Legacy accounts/servers can keep their exact current method
     assert.equal(ciphers.validateMethodTransition('inherit', 'inherit').ok, true);
     assert.equal(ciphers.validateMethodTransition(null, 'inherit').ok, true);
     assert.equal(ciphers.validateMethodTransition('aes-256-gcm', 'aes-256-gcm').ok, true);
     assert.equal(ciphers.validateMethodTransition('aes-256-cfb', 'aes-256-cfb').ok, true);
 
-    // Legacy accounts/servers can upgrade one-way to any AEAD-2022 method
+    // Legacy accounts/servers can upgrade one-way to any active AEAD-2022 method
     for (const target of ciphers.AEAD_2022_METHODS) {
       assert.equal(ciphers.validateMethodTransition('inherit', target).ok, true);
       assert.equal(ciphers.validateMethodTransition(null, target).ok, true);
@@ -154,17 +187,30 @@ describe('init/ciphers AEAD-2022 & smooth migration', () => {
       assert.equal(res.code, 'NON_AEAD2022_FORBIDDEN');
     }
 
-    // AEAD-2022 accounts/servers can switch among all AEAD-2022 ciphers freely
+    // AEAD-2022 accounts/servers can switch among all active AEAD-2022 ciphers freely
     for (const curr of ciphers.AEAD_2022_METHODS) {
       for (const next of ciphers.AEAD_2022_METHODS) {
         assert.equal(ciphers.validateMethodTransition(curr, next).ok, true);
       }
     }
 
-    // AEAD-2022 accounts/servers can never downgrade back to legacy ciphers or inherit
+    // AEAD-2022 accounts/servers can never downgrade back to legacy ciphers or switch to removed ciphers
     for (const curr of ciphers.AEAD_2022_METHODS) {
-      for (const downgraded of ['aes-256-gcm', 'aes-128-gcm', 'chacha20-ietf-poly1305', 'aes-256-cfb', 'inherit', '']) {
+      for (const downgraded of ['aes-256-gcm', 'aes-128-gcm', 'chacha20-ietf-poly1305', 'aes-256-cfb', 'inherit', '', ...ciphers.REMOVED_AEAD_2022_METHODS]) {
         const res = ciphers.validateMethodTransition(curr, downgraded);
+        assert.equal(res.ok, false);
+        assert.equal(res.code, 'DOWNGRADE_FORBIDDEN');
+      }
+    }
+
+    // Removed chacha8/12 can transition to active AEAD-2022 methods, cannot stay on removed or downgrade
+    for (const removed of ciphers.REMOVED_AEAD_2022_METHODS) {
+      for (const target of ciphers.AEAD_2022_METHODS) {
+        assert.equal(ciphers.validateMethodTransition(removed, target).ok, true);
+      }
+      assert.equal(ciphers.validateMethodTransition(removed, removed).ok, false);
+      for (const downgraded of ['aes-256-gcm', 'chacha20-ietf-poly1305', 'aes-256-cfb', 'inherit', '']) {
+        const res = ciphers.validateMethodTransition(removed, downgraded);
         assert.equal(res.ok, false);
         assert.equal(res.code, 'DOWNGRADE_FORBIDDEN');
       }

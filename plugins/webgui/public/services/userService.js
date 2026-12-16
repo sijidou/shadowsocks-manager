@@ -5,7 +5,6 @@ const AEAD_2022_KEY_BYTES = {
   '2022-blake3-aes-256-gcm': 32,
   '2022-blake3-aes-128-gcm': 16,
   '2022-blake3-chacha20-poly1305': 32,
-  '2022-blake3-chacha8-poly1305': 32,
 };
 
 app.factory('userApi', ['$q', '$http', ($q, $http) => {

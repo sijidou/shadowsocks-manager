@@ -7,7 +7,7 @@ app.config(['$sceDelegateProvider', '$compileProvider', 'markedProvider', ($sceD
     whitelist.push(`${ window.cdn.replace(/\/+$/, '') }/**`);
   }
   $sceDelegateProvider.resourceUrlWhitelist(whitelist);
-  $compileProvider.aHrefSanitizationWhitelist(/^\s*(https?|ftp|mailto|tel|file|ss|ssr|vmess|trojan|wg|wireguard|clash|shadowrocket|surge|surge3|quantumult|quantumult-x|sub):/i);
+  $compileProvider.aHrefSanitizationWhitelist(/^\s*(https?|ftp|mailto|tel|file|ss|ssr|vmess|trojan|wg|wireguard|clash|shadowrocket|ssconf|sing-box|surge|surge3|quantumult|quantumult-x|sub):/i);
   markedProvider.setOptions({
     gfm: true,
     tables: true,

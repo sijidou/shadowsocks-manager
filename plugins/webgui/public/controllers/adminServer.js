@@ -4,7 +4,10 @@ const AEAD_2022_METHODS = [
   '2022-blake3-aes-256-gcm',
   '2022-blake3-aes-128-gcm',
   '2022-blake3-chacha20-poly1305',
+];
+const REMOVED_AEAD_2022_METHODS = [
   '2022-blake3-chacha8-poly1305',
+  '2022-blake3-chacha12-poly1305',
 ];
 
 const generateServerSecret = () => {
@@ -665,9 +668,10 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
       $scope.server.port = +success.data.port;
       $scope.server.password = success.data.password;
       const currMethod = success.data.method;
-      $scope.server.method = currMethod;
+      const isRemovedMethod = REMOVED_AEAD_2022_METHODS.includes(currMethod);
       $scope.originalMethod = currMethod;
-      $scope.isLockedAead2022 = AEAD_2022_METHODS.includes(currMethod);
+      $scope.isLockedAead2022 = AEAD_2022_METHODS.includes(currMethod) || isRemovedMethod;
+      $scope.server.method = isRemovedMethod ? '2022-blake3-chacha20-poly1305' : currMethod;
       $scope.methods = ($scope.isLockedAead2022 || !currMethod)
         ? [...AEAD_2022_METHODS]
         : [currMethod, ...AEAD_2022_METHODS];

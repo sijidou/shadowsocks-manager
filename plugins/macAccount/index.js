@@ -6,6 +6,7 @@ const config = appRequire('services/config').all();
 const redis = appRequire('init/redis').redis;
 const ciphers = appRequire('init/ciphers');
 const netUtils = appRequire('init/netUtils');
+const webguiTag = appRequire('plugins/webgui_tag');
 
 const formatMacAddress = mac => mac.replace(/-/g, '').replace(/:/g, '').toLowerCase();
 
@@ -386,12 +387,19 @@ const getMacAccountForSubscribe = async (mac, ip) => {
   if(account.server) {
     account.server = JSON.parse(account.server);
   }
-  const servers = (await serverPlugin.list({ status: false })).filter(server => server.type === 'Shadowsocks');
-  const validServers = servers.filter(server => {
-    if(!account.server) { return true; }
-    return account.server.indexOf(server.id) >= 0;
-  });
-  return { server: validServers, account };
+  const servers = await serverPlugin.list({ status: false });
+  const visibleServers = [];
+  for (const server of servers) {
+    if (account.server && account.server.indexOf(server.id) < 0) {
+      continue;
+    }
+    const tags = await webguiTag.getTags('server', server.id);
+    if (tags.includes('#hide') || tags.includes('#_hide')) {
+      continue;
+    }
+    visibleServers.push(server);
+  }
+  return { server: visibleServers, account };
 };
 
 exports.editAccount = editAccount;

@@ -17,22 +17,29 @@ app.factory('changePasswordDialog', ['$mdDialog', 'userApi', ($mdDialog, userApi
     '2022-blake3-aes-256-gcm',
     '2022-blake3-aes-128-gcm',
     '2022-blake3-chacha20-poly1305',
+  ];
+  const REMOVED_METHODS = [
     '2022-blake3-chacha8-poly1305',
+    '2022-blake3-chacha12-poly1305',
   ];
   const show = (accountId, password, method) => {
     if(isDialogShow()) {
       return dialogPromise;
     }
     const current = method || 'inherit';
-    const locked = userApi.isAead2022Method(current);
+    const isRemoved = REMOVED_METHODS.includes(current);
+    const locked = userApi.isAead2022Method(current) || isRemoved;
     publicInfo.status = 'show';
     publicInfo.accountId = accountId;
     publicInfo.password = password;
     publicInfo.originalMethod = current;
     publicInfo.lockedToAead2022 = locked;
-    publicInfo.method = current;
+    publicInfo.method = isRemoved ? '2022-blake3-chacha20-poly1305' : current;
     publicInfo.methods = locked ? [...AEAD_2022_METHODS] : [current, ...AEAD_2022_METHODS];
     publicInfo.errorMessage = '';
+    if(isRemoved) {
+      onMethodChange();
+    }
     dialogPromise = $mdDialog.show(dialog);
     return dialogPromise;
   };
