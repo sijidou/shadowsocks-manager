@@ -664,7 +664,8 @@ exports.status = async (req, res) => {
     const github_login_client_id = config.plugins.webgui.github_login_client_id || '';
     const twitter_login_client_id = !!config.plugins.webgui.twitter_login_consumer_key;
     const crisp = (config.plugins.webgui_crisp && config.plugins.webgui_crisp.use) ? config.plugins.webgui_crisp.websiteId : '';
-    const recommendedMethod = accountSetting.recommendedMethod || accountSetting.defaultMethod || ciphers.DEFAULT_2022_METHOD;
+    const rawRec = accountSetting.recommendedMethod || accountSetting.defaultMethod;
+    const recommendedMethod = ciphers.isAead2022(rawRec) ? rawRec : ciphers.DEFAULT_2022_METHOD;
     let alipay;
     let paypal;
     let paypalMode;

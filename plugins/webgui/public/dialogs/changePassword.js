@@ -13,26 +13,25 @@ app.factory('changePasswordDialog', ['$mdDialog', 'userApi', ($mdDialog, userApi
     }
     return false;
   };
-  const methods = [
-    'inherit',
+  const AEAD_2022_METHODS = [
     '2022-blake3-aes-256-gcm',
     '2022-blake3-aes-128-gcm',
     '2022-blake3-chacha20-poly1305',
     '2022-blake3-chacha8-poly1305',
-    'aes-256-gcm',
-    'aes-128-gcm',
-    'chacha20-ietf-poly1305',
-    'xchacha20-ietf-poly1305',
   ];
   const show = (accountId, password, method) => {
     if(isDialogShow()) {
       return dialogPromise;
     }
+    const current = method || 'inherit';
+    const locked = userApi.isAead2022Method(current);
     publicInfo.status = 'show';
     publicInfo.accountId = accountId;
     publicInfo.password = password;
-    publicInfo.method = method || 'inherit';
-    publicInfo.methods = methods;
+    publicInfo.originalMethod = current;
+    publicInfo.lockedToAead2022 = locked;
+    publicInfo.method = current;
+    publicInfo.methods = locked ? [...AEAD_2022_METHODS] : [current, ...AEAD_2022_METHODS];
     publicInfo.errorMessage = '';
     dialogPromise = $mdDialog.show(dialog);
     return dialogPromise;
@@ -48,6 +47,11 @@ app.factory('changePasswordDialog', ['$mdDialog', 'userApi', ($mdDialog, userApi
     });
   };
   const isAead2022 = () => userApi.isAead2022Method(publicInfo.method);
+  const onMethodChange = () => {
+    if(isAead2022() && !userApi.isValidAead2022Key(publicInfo.method, publicInfo.password)) {
+      publicInfo.password = userApi.generateAead2022Key(publicInfo.method);
+    }
+  };
   const generateKey = () => {
     const targetMethod = isAead2022() ? publicInfo.method : '2022-blake3-aes-256-gcm';
     if(!isAead2022()) {
@@ -81,6 +85,7 @@ app.factory('changePasswordDialog', ['$mdDialog', 'userApi', ($mdDialog, userApi
   publicInfo.close = close;
   publicInfo.changePassword = changePassword;
   publicInfo.isAead2022 = isAead2022;
+  publicInfo.onMethodChange = onMethodChange;
   publicInfo.generateKey = generateKey;
   publicInfo.canSubmit = canSubmit;
   const dialog = {

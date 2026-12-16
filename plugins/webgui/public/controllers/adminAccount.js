@@ -1,5 +1,11 @@
 const app = angular.module('app');
 const window = require('window');
+const AEAD_2022_METHODS = [
+  '2022-blake3-aes-256-gcm',
+  '2022-blake3-aes-128-gcm',
+  '2022-blake3-chacha20-poly1305',
+  '2022-blake3-chacha8-poly1305',
+];
 
 app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http', 'accountSortDialog','$timeout', 'adminApi', '$localStorage',
   ($scope, $state, $mdMedia, $http, accountSortDialog, $timeout, adminApi, $localStorage) => {
@@ -498,17 +504,8 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
   ($scope, $state, $http, $mdBottomSheet, alertDialog, $filter, setAccountServerDialog, userApi) => {
     $scope.setTitle('添加账号');
     $scope.setMenuButton('arrow_back', 'admin.account');
-    $scope.accountMethods = [
-      'inherit',
-      '2022-blake3-aes-256-gcm',
-      '2022-blake3-aes-128-gcm',
-      '2022-blake3-chacha20-poly1305',
-      '2022-blake3-chacha8-poly1305',
-      'aes-256-gcm',
-      'aes-128-gcm',
-      'chacha20-ietf-poly1305',
-      'xchacha20-ietf-poly1305',
-    ];
+    $scope.accountMethods = [...AEAD_2022_METHODS];
+    let methodTouched = false;
     $http.get('/api/admin/order').then(success => {
       $scope.orders = success.data.filter(f => !f.baseId);
       if($scope.orders.length) {
@@ -517,8 +514,25 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
     });
     $http.get('/api/admin/account/newPort').then(success => {
       $scope.account.port = success.data.port;
-      $scope.account.password = userApi.generateAead2022Key('2022-blake3-aes-256-gcm');
+      if(!userApi.isValidAead2022Key($scope.account.method, $scope.account.password)) {
+        $scope.account.password = userApi.generateAead2022Key($scope.account.method);
+      }
     });
+    $http.get('/api/admin/setting/account').then(success => {
+      const dm = success.data && success.data.defaultMethod;
+      if(!methodTouched && dm && userApi.isAead2022Method(dm)) {
+        $scope.account.method = dm;
+        if(!userApi.isValidAead2022Key(dm, $scope.account.password)) {
+          $scope.account.password = userApi.generateAead2022Key(dm);
+        }
+      }
+    });
+    $scope.onMethodChange = () => {
+      methodTouched = true;
+      if(userApi.isAead2022Method($scope.account.method) && !userApi.isValidAead2022Key($scope.account.method, $scope.account.password)) {
+        $scope.account.password = userApi.generateAead2022Key($scope.account.method);
+      }
+    };
     $scope.generateKey = () => {
       const m = userApi.isAead2022Method($scope.account.method)
         ? $scope.account.method
@@ -544,7 +558,7 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
     $scope.account = {
       type: 1,
       fromOrder: 0,
-      method: 'inherit',
+      method: '2022-blake3-aes-256-gcm',
       time: Date.now(),
       limit: 1,
       flow: 100000000,
@@ -660,17 +674,13 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
     $scope.setMenuButton('arrow_back', function() {
       $state.go('admin.accountPage', { accountId: $stateParams.accountId });
     });
-    $scope.accountMethods = [
-      'inherit',
-      '2022-blake3-aes-256-gcm',
-      '2022-blake3-aes-128-gcm',
-      '2022-blake3-chacha20-poly1305',
-      '2022-blake3-chacha8-poly1305',
-      'aes-256-gcm',
-      'aes-128-gcm',
-      'chacha20-ietf-poly1305',
-      'xchacha20-ietf-poly1305',
-    ];
+    $scope.accountMethods = [...AEAD_2022_METHODS];
+    $scope.isLockedAead2022 = true;
+    $scope.onMethodChange = () => {
+      if(userApi.isAead2022Method($scope.account.method) && !userApi.isValidAead2022Key($scope.account.method, $scope.account.password)) {
+        $scope.account.password = userApi.generateAead2022Key($scope.account.method);
+      }
+    };
     $scope.generateKey = () => {
       const m = userApi.isAead2022Method($scope.account.method)
         ? $scope.account.method
@@ -695,7 +705,7 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
     };
     $scope.account = {
       fromOrder: 0,
-      method: 'inherit',
+      method: '2022-blake3-aes-256-gcm',
       time: Date.now(),
       limit: 1,
       flow: 100,
@@ -758,7 +768,13 @@ app.controller('AdminAccountController', ['$scope', '$state', '$mdMedia', '$http
       $scope.account.orderId = success[1].data.orderId;
       $scope.account.port = success[1].data.port;
       $scope.account.password = success[1].data.password;
-      $scope.account.method = success[1].data.method || 'inherit';
+      const curr = success[1].data.method || 'inherit';
+      $scope.account.method = curr;
+      $scope.originalMethod = curr;
+      $scope.isLockedAead2022 = userApi.isAead2022Method(curr);
+      $scope.accountMethods = $scope.isLockedAead2022
+        ? [...AEAD_2022_METHODS]
+        : [curr, ...AEAD_2022_METHODS];
       $scope.account.cleanFlow = false;
       $scope.account.autoRemove = success[1].data.autoRemove;
       $scope.account.autoRemoveDelay = success[1].data.autoRemoveDelay;

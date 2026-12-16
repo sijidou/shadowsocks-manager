@@ -5,6 +5,7 @@ const knex = appRequire('init/knex').knex;
 const netUtils = appRequire('init/netUtils');
 const config = appRequire('services/config').all();
 const managerProtocol = appRequire('init/managerProtocol');
+const ciphers = appRequire('init/ciphers');
 
 const validateHostForMode = (address, hostMode) => {
   const clean = netUtils.stripBrackets(address);
@@ -118,6 +119,9 @@ exports.addServer = async (req, res) => {
       return res.status(400).send(pwdErr);
     }
     const method = req.body.method;
+    if(!isWG && !isTj && !ciphers.isAead2022(method)) {
+      return res.status(400).send('新增 Shadowsocks 节点仅支持 AEAD-2022 加密方式');
+    }
     const scale = req.body.scale;
     const shift = isWG ? 0 : req.body.shift;
     const key = isWG ? req.body.key : null;
@@ -172,6 +176,10 @@ exports.editServer = async (req, res) => {
     const result = await req.getValidationResult();
     if(!result.isEmpty()) { return Promise.reject(result.array()); }
     const serverId = req.params.serverId;
+    const existingServer = await knex('server').where({ id: +serverId }).first();
+    if(!existingServer) {
+      return res.status(404).end();
+    }
     const type = req.body.type;
     const isWG = type === 'WireGuard';
     const isTj = type === 'Trojan';
@@ -190,6 +198,12 @@ exports.editServer = async (req, res) => {
       return res.status(400).send(pwdErr);
     }
     const method = req.body.method;
+    if(!isWG && !isTj) {
+      const transition = ciphers.validateMethodTransition(existingServer.method, method);
+      if(!transition.ok) {
+        return res.status(400).send(transition.reason);
+      }
+    }
     const scale = req.body.scale;
     const shift = isWG ? 0 : req.body.shift;
     const key = isWG ? req.body.key : null;

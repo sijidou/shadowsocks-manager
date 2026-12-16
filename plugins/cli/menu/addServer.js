@@ -2,6 +2,7 @@
 
 const flowSaverServer = appRequire('plugins/flowSaver/server');
 const managerProtocol = appRequire('init/managerProtocol');
+const ciphers = appRequire('init/ciphers');
 const inquirerMod = require('inquirer');
 const inquirer = inquirerMod.default || inquirerMod;
 
@@ -53,10 +54,11 @@ const menu = [
       return true;
     },
   }, {
-    type: 'input',
+    type: 'list',
     name: 'method',
-    message: 'Enter cipher method (e.g. 2022-blake3-aes-256-gcm, aes-256-gcm):',
-    default: '2022-blake3-aes-256-gcm',
+    message: 'Select AEAD-2022 cipher method:',
+    choices: ciphers.AEAD_2022_METHODS,
+    default: ciphers.DEFAULT_2022_METHOD,
   }, {
     type: 'list',
     name: 'hostMode',
@@ -74,7 +76,7 @@ const add = async () => {
       host: addServer.host,
       port: +addServer.port,
       password: addServer.password,
-      method: addServer.method || 'aes-256-gcm',
+      method: addServer.method || ciphers.DEFAULT_2022_METHOD,
       hostMode: addServer.hostMode || 'auto',
     });
     return;

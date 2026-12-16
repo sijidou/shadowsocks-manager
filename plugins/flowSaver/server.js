@@ -1,6 +1,7 @@
 const knex = appRequire('init/knex').knex;
 const manager = appRequire('services/manager');
 const netUtils = appRequire('init/netUtils');
+const ciphers = appRequire('init/ciphers');
 const accountFlow = appRequire('plugins/account/accountFlow');
 
 const add = async options => {
@@ -22,6 +23,10 @@ const add = async options => {
     tjPort,
     pluginOptions,
   } = options;
+  const effectiveMethod = type === 'Shadowsocks' ? (method || ciphers.DEFAULT_2022_METHOD) : method;
+  if (type === 'Shadowsocks' && !ciphers.isAead2022(effectiveMethod)) {
+    return Promise.reject('新增 Shadowsocks 节点仅支持 AEAD-2022 加密方式');
+  }
   const cleanHost = netUtils.stripBrackets(host);
   const cleanClientHost = netUtils.stripBrackets(clientHost);
   const normalizedHostMode = netUtils.normalizeHostMode(
@@ -36,7 +41,7 @@ const add = async options => {
     clientHost: cleanClientHost,
     port,
     password,
-    method,
+    method: effectiveMethod,
     scale,
     shift,
     key,
@@ -71,6 +76,15 @@ const edit = async options => {
     hostMode || (netUtils.isIPv6(cleanHost) ? 'ipv6' : 'auto')
   );
   const serverInfo = await knex('server').where({ id }).then(s => s[0]);
+  if (!serverInfo) {
+    return Promise.reject('server not found');
+  }
+  if (type === 'Shadowsocks') {
+    const transition = ciphers.validateMethodTransition(serverInfo.method, method);
+    if (!transition.ok) {
+      return Promise.reject(transition.reason);
+    }
+  }
   if(serverInfo && serverInfo.shift !== shift) {
     const accounts = await knex('account_plugin').where({});
     (async srv => {

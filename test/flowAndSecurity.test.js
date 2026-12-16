@@ -699,3 +699,304 @@ describe('Node.js 26 LTS compatibility (better-sqlite3, session store, web-push)
   });
 });
 
+describe('AEAD-2022-only additions & one-way non-downgradable encryption policy', () => {
+  let knex;
+  let serverManager;
+  let account;
+  let initialized = false;
+
+  const ensureSetup = async () => {
+    if (initialized) { return; }
+    knex = appRequire('init/knex').knex;
+    await appRequire('plugins/flowSaver/db/server').createTable();
+    await appRequire('plugins/account/db/account').createTable();
+    await appRequire('plugins/account/db/accountFlow').createTable();
+    await appRequire('plugins/webgui/db/setting').createTable();
+    await appRequire('plugins/user/db/user').createTable();
+    await appRequire('plugins/macAccount/db/macAccount').createTable();
+    serverManager = appRequire('plugins/flowSaver/server');
+    account = appRequire('plugins/account/index');
+    initialized = true;
+  };
+
+  it('allows only AEAD-2022 on new servers and prevents server downgrades or insecure switches', async () => {
+    await ensureSetup();
+    await assert.rejects(
+      () => serverManager.add({
+        type: 'Shadowsocks',
+        name: 'bad-legacy-srv',
+        host: '127.0.0.1',
+        port: 6101,
+        password: 'ServerSecretPassword123',
+        method: 'aes-256-gcm',
+        scale: 1,
+        shift: 0,
+      }),
+      /AEAD-2022/i
+    );
+
+    await serverManager.add({
+      type: 'Shadowsocks',
+      name: 'good-2022-srv',
+      host: '127.0.0.1',
+      port: 6102,
+      password: 'ServerSecretPassword123',
+      method: '2022-blake3-aes-256-gcm',
+      scale: 1,
+      shift: 0,
+    });
+
+    const created = await knex('server').where({ name: 'good-2022-srv' }).first();
+    assert.ok(created);
+    assert.equal(created.method, '2022-blake3-aes-256-gcm');
+
+    await assert.rejects(
+      () => serverManager.edit({
+        id: created.id,
+        type: 'Shadowsocks',
+        name: created.name,
+        host: created.host,
+        port: created.port,
+        password: created.password,
+        method: 'aes-256-gcm',
+        scale: 1,
+        shift: 0,
+      }),
+      /降级|downgrade|AEAD-2022/i
+    );
+
+    await serverManager.edit({
+      id: created.id,
+      type: 'Shadowsocks',
+      name: created.name,
+      host: created.host,
+      port: created.port,
+      password: created.password,
+      method: '2022-blake3-aes-128-gcm',
+      scale: 1,
+      shift: 0,
+    });
+    const switched = await knex('server').where({ id: created.id }).first();
+    assert.equal(switched.method, '2022-blake3-aes-128-gcm');
+
+    const [legacySrvId] = await knex('server').insert({
+      type: 'Shadowsocks',
+      name: 'legacy-srv',
+      host: '127.0.0.1',
+      port: 6103,
+      password: 'LegacyServerPassword123',
+      method: 'aes-256-gcm',
+      scale: 1,
+      shift: 0,
+    });
+
+    await assert.rejects(
+      () => serverManager.edit({
+        id: legacySrvId,
+        type: 'Shadowsocks',
+        name: 'legacy-srv',
+        host: '127.0.0.1',
+        port: 6103,
+        password: 'LegacyServerPassword123',
+        method: 'chacha20-ietf-poly1305',
+        scale: 1,
+        shift: 0,
+      }),
+      /AEAD-2022/i
+    );
+
+    await serverManager.edit({
+      id: legacySrvId,
+      type: 'Shadowsocks',
+      name: 'legacy-srv',
+      host: '127.0.0.1',
+      port: 6103,
+      password: 'LegacyServerPassword123',
+      method: '2022-blake3-chacha20-poly1305',
+      scale: 1,
+      shift: 0,
+    });
+
+    await assert.rejects(
+      () => serverManager.edit({
+        id: legacySrvId,
+        type: 'Shadowsocks',
+        name: 'legacy-srv',
+        host: '127.0.0.1',
+        port: 6103,
+        password: 'LegacyServerPassword123',
+        method: 'aes-256-gcm',
+        scale: 1,
+        shift: 0,
+      }),
+      /降级|downgrade|AEAD-2022/i
+    );
+    await new Promise(r => setTimeout(r, 150));
+  });
+
+  it('allows only AEAD-2022 on new accounts and enforces one-way upgrades across account operations', async () => {
+    await ensureSetup();
+    const defaultCreds = await account.getNewAccountCredentials();
+    assert.equal(ciphers.isAead2022(defaultCreds.method), true);
+    assert.equal(ciphers.isValidAead2022Key(defaultCreds.method, defaultCreds.password), true);
+
+    const specificCreds = await account.getNewAccountCredentials('2022-blake3-aes-128-gcm');
+    assert.equal(specificCreds.method, '2022-blake3-aes-128-gcm');
+    assert.equal(ciphers.isValidAead2022Key('2022-blake3-aes-128-gcm', specificCreds.password), true);
+
+    await assert.rejects(
+      () => account.getNewAccountCredentials('aes-256-gcm'),
+      /AEAD-2022/i
+    );
+
+    await assert.rejects(
+      () => account.addAccount(1, {
+        port: 51001,
+        password: 'short-password',
+        method: 'aes-256-gcm',
+        time: Date.now(),
+        limit: 1,
+        flow: 1000000,
+        autoRemove: 0,
+        multiServerFlow: 0,
+      }),
+      /AEAD-2022/i
+    );
+
+    await assert.rejects(
+      () => account.addAccount(1, {
+        port: 51002,
+        password: 'not-base64-aead2022-key',
+        method: '2022-blake3-aes-256-gcm',
+        time: Date.now(),
+        limit: 1,
+        flow: 1000000,
+        autoRemove: 0,
+        multiServerFlow: 0,
+      }),
+      /密钥|Base64|AEAD-2022/i
+    );
+
+    const key32 = ciphers.generateAead2022Key('2022-blake3-aes-256-gcm');
+    const key16 = ciphers.generateAead2022Key('2022-blake3-aes-128-gcm');
+    await account.addAccount(1, {
+      port: 51003,
+      password: key32,
+      method: '2022-blake3-aes-256-gcm',
+      time: Date.now(),
+      limit: 1,
+      flow: 1000000,
+      autoRemove: 0,
+      multiServerFlow: 0,
+    });
+    const newAcc = await knex('account_plugin').where({ port: 51003 }).first();
+    assert.ok(newAcc);
+    assert.equal(newAcc.method, '2022-blake3-aes-256-gcm');
+
+    const [legacyAccId] = await knex('account_plugin').insert({
+      type: 1,
+      orderId: 0,
+      port: 51004,
+      password: 'legacy-short-password',
+      method: 'aes-256-gcm',
+      data: JSON.stringify({ create: Date.now(), flow: 1000000, limit: 1 }),
+      status: 0,
+      autoRemove: 0,
+      multiServerFlow: 0,
+      active: 1,
+    });
+
+    // Legacy account may keep exact legacy method when changing password
+    await account.changePassword(legacyAccId, 'legacy-short-password-2', 'aes-256-gcm');
+    assert.equal((await knex('account_plugin').where({ id: legacyAccId }).first()).method, 'aes-256-gcm');
+
+    // Legacy account cannot switch to another insecure cipher or inherit
+    await assert.rejects(
+      () => account.changePassword(legacyAccId, 'legacy-short-password-3', 'chacha20-ietf-poly1305'),
+      /AEAD-2022/i
+    );
+    await assert.rejects(
+      () => account.editAccount(legacyAccId, {
+        type: 1,
+        port: 51004,
+        password: 'legacy-short-password-3',
+        method: 'aes-256-cfb',
+        time: Date.now(),
+        limit: 1,
+        flow: 1000000,
+        autoRemove: 0,
+        multiServerFlow: 0,
+      }),
+      /AEAD-2022/i
+    );
+    await assert.rejects(
+      () => account.upgradeAccountEncryption(legacyAccId, 'aes-256-gcm'),
+      /AEAD-2022/i
+    );
+    await assert.rejects(
+      () => account.upgradeAccountEncryption(legacyAccId, { method: 'aes-256-gcm' }),
+      /AEAD-2022/i
+    );
+
+    // Legacy account upgrades one-way to AEAD-2022
+    const upgradeRes = await account.upgradeAccountEncryption(legacyAccId, { method: '2022-blake3-aes-256-gcm' });
+    assert.equal(upgradeRes.method, '2022-blake3-aes-256-gcm');
+    assert.equal(ciphers.isValidAead2022Key('2022-blake3-aes-256-gcm', upgradeRes.password), true);
+
+    // Once on AEAD-2022, user/admin can switch freely among AEAD-2022 ciphers (32B <-> 16B)
+    await account.changePassword(legacyAccId, key16, '2022-blake3-aes-128-gcm');
+    assert.equal((await knex('account_plugin').where({ id: legacyAccId }).first()).method, '2022-blake3-aes-128-gcm');
+
+    await account.editAccount(legacyAccId, {
+      type: 1,
+      port: 51004,
+      password: key32,
+      method: '2022-blake3-chacha20-poly1305',
+      time: Date.now(),
+      limit: 1,
+      flow: 1000000,
+      autoRemove: 0,
+      multiServerFlow: 0,
+    });
+    assert.equal((await knex('account_plugin').where({ id: legacyAccId }).first()).method, '2022-blake3-chacha20-poly1305');
+
+    // Once on AEAD-2022, downgrades are forbidden everywhere
+    await assert.rejects(
+      () => account.changePassword(legacyAccId, 'short-pw', 'aes-256-gcm'),
+      /降级|downgrade|AEAD-2022/i
+    );
+    await assert.rejects(
+      () => account.changePassword(legacyAccId, key32, 'inherit'),
+      /降级|downgrade|AEAD-2022/i
+    );
+    await assert.rejects(
+      () => account.editAccount(legacyAccId, {
+        type: 1,
+        port: 51004,
+        password: 'short-pw',
+        method: 'aes-256-gcm',
+        time: Date.now(),
+        limit: 1,
+        flow: 1000000,
+        autoRemove: 0,
+        multiServerFlow: 0,
+      }),
+      /降级|downgrade|AEAD-2022/i
+    );
+    await assert.rejects(
+      () => account.editAccount(legacyAccId, {
+        type: 1,
+        port: 51004,
+        password: key32,
+        method: 'inherit',
+        time: Date.now(),
+        limit: 1,
+        flow: 1000000,
+        autoRemove: 0,
+        multiServerFlow: 0,
+      }),
+      /降级|downgrade|AEAD-2022/i
+    );
+    await new Promise(r => setTimeout(r, 150));
+  });
+});

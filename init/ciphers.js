@@ -129,6 +129,32 @@ const resolveEffectiveMethod = (account, server, fallbackMethod = DEFAULT_FALLBA
   };
 };
 
+const validateMethodTransition = (currentMethod, nextMethod) => {
+  const curr = (currentMethod && currentMethod !== 'inherit') ? currentMethod : null;
+  const next = (nextMethod && nextMethod !== 'inherit') ? nextMethod : null;
+  if (isAead2022(curr)) {
+    if (!isAead2022(next)) {
+      return {
+        ok: false,
+        code: 'DOWNGRADE_FORBIDDEN',
+        reason: '已启用 AEAD-2022 加密，不支持退回旧版不安全加密方式',
+      };
+    }
+    return { ok: true };
+  }
+  if (next === curr) {
+    return { ok: true };
+  }
+  if (!isAead2022(next)) {
+    return {
+      ok: false,
+      code: 'NON_AEAD2022_FORBIDDEN',
+      reason: '仅支持选择 AEAD-2022 加密方式，不支持切换为旧版不安全加密',
+    };
+  }
+  return { ok: true };
+};
+
 module.exports = {
   AEAD_2022_CIPHERS,
   AEAD_2022_METHODS,
@@ -144,4 +170,5 @@ module.exports = {
   generateAead2022Key,
   deriveAead2022KeyFromPassword,
   resolveEffectiveMethod,
+  validateMethodTransition,
 };

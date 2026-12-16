@@ -24,9 +24,11 @@ app.factory('encryptionUpgradeDialog', ['$mdDialog', 'userApi', ($mdDialog, user
       '2022-blake3-chacha20-poly1305',
       '2022-blake3-chacha8-poly1305',
     ];
-    publicInfo.method = options.method
-      || (config.encryptionUpgrade && config.encryptionUpgrade.recommendedMethod)
-      || '2022-blake3-aes-256-gcm';
+    const preferredMethod = options.method
+      || (config.encryptionUpgrade && config.encryptionUpgrade.recommendedMethod);
+    publicInfo.method = publicInfo.methods.includes(preferredMethod)
+      ? preferredMethod
+      : '2022-blake3-aes-256-gcm';
     publicInfo.mode = 'random';
     publicInfo.customPassword = publicInfo.account
       ? userApi.generateAead2022Key(publicInfo.method)
@@ -45,7 +47,7 @@ app.factory('encryptionUpgradeDialog', ['$mdDialog', 'userApi', ($mdDialog, user
   };
 
   const onMethodChange = () => {
-    if (publicInfo.account && publicInfo.mode === 'random') {
+    if (publicInfo.account && (publicInfo.mode === 'random' || !userApi.isValidAead2022Key(publicInfo.method, publicInfo.customPassword))) {
       publicInfo.customPassword = userApi.generateAead2022Key(publicInfo.method);
     }
   };

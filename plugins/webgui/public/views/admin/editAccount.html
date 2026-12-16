@@ -61,9 +61,9 @@
                 </md-input-container>
                 <md-input-container class="md-block">
                     <label translate>加密方式</label>
-                    <md-select ng-model="account.method">
+                    <md-select ng-model="account.method" ng-change="onMethodChange()">
                         <md-option ng-repeat="m in accountMethods" ng-value="m">
-                            {{ m === 'inherit' ? ('跟随服务器默认' | translate) : m }}
+                            {{ m === 'inherit' ? ('跟随服务器默认（当前旧加密）' | translate) : (!isLockedAead2022 && m === originalMethod ? (m + ' (' + ('当前旧加密' | translate) + ')') : m) }}
                         </md-option>
                     </md-select>
                 </md-input-container>

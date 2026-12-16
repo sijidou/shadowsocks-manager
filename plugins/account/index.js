@@ -30,14 +30,22 @@ const addAccount = async (type, options) => {
     type = 3;
   }
   const subscribeToken = crypto.randomBytes(16).toString('hex');
-  const method = (options.method && options.method !== 'inherit') ? options.method : null;
+  const rawMethod = (options.method && options.method !== 'inherit') ? options.method : null;
+  if(rawMethod && !ciphers.isAead2022(rawMethod)) {
+    return Promise.reject('新增账号仅支持 AEAD-2022 加密方式');
+  }
+  const method = rawMethod || ciphers.DEFAULT_2022_METHOD;
+  const password = options.password ? String(options.password).trim() : ciphers.generateAead2022Key(method);
+  if(!ciphers.isValidAead2022Key(method, password)) {
+    return Promise.reject('invalid AEAD-2022 key');
+  }
   if(type === 1) {
     const [ accountId ] = await knex('account_plugin').insert({
       type,
       orderId: 0,
       userId: options.user,
       port: options.port,
-      password: options.password,
+      password,
       method,
       data: options.flow > 0 ? JSON.stringify({
         flow: options.flow,
@@ -57,7 +65,7 @@ const addAccount = async (type, options) => {
       orderId: options.orderId || 0,
       userId: options.user,
       port: options.port,
-      password: options.password,
+      password,
       method,
       data: JSON.stringify({
         create: options.time || Date.now(),
@@ -190,8 +198,9 @@ const editAccount = async (id, options) => {
   let methodChanged = false;
   if(options.hasOwnProperty('method')) {
     const nextMethod = (options.method && options.method !== 'inherit') ? options.method : null;
-    if(nextMethod && !ciphers.ALL_METHODS.includes(nextMethod)) {
-      return Promise.reject('invalid method');
+    const transition = ciphers.validateMethodTransition(account.method, nextMethod);
+    if(!transition.ok) {
+      return Promise.reject(transition.reason);
     }
     update.method = nextMethod;
     methodChanged = nextMethod !== account.method;
@@ -309,50 +318,50 @@ const changePassword = async (id, password, method) => {
     }
     return Promise.reject('account not found');
   });
-  let normalizedMethod;
-  if(method !== undefined) {
-    normalizedMethod = (!method || method === 'inherit') ? null : method;
-    if(normalizedMethod && !ciphers.ALL_METHODS.includes(normalizedMethod)) {
-      return Promise.reject('invalid method');
-    }
+  const nextMethod = method !== undefined
+    ? ((!method || method === 'inherit') ? null : method)
+    : (account.method || null);
+  const transition = ciphers.validateMethodTransition(account.method, nextMethod);
+  if(!transition.ok) {
+    return Promise.reject(transition.reason);
   }
-  const targetMethod = method !== undefined ? normalizedMethod : account.method;
-  if(targetMethod && ciphers.isAead2022(targetMethod)) {
-    if(!ciphers.isValidAead2022Key(targetMethod, password)) {
+  if(nextMethod && ciphers.isAead2022(nextMethod)) {
+    if(!ciphers.isValidAead2022Key(nextMethod, password)) {
       return Promise.reject('invalid AEAD-2022 key');
     }
   }
   const update = { password };
   if(method !== undefined) {
-    update.method = normalizedMethod;
+    update.method = nextMethod;
   }
   await knex('account_plugin').update(update).where({ id });
-  await accountFlow.pwd(id, password, targetMethod);
-  if(method !== undefined && normalizedMethod !== account.method) {
+  await accountFlow.pwd(id, password);
+  if(method !== undefined && nextMethod !== account.method) {
     await accountFlow.edit(id);
   }
   return;
 };
 
 const getNewAccountCredentials = async preferredMethod => {
-  let method = preferredMethod || null;
+  if(preferredMethod && preferredMethod !== 'inherit' && !ciphers.isAead2022(preferredMethod)) {
+    return Promise.reject('新增账号仅支持 AEAD-2022 加密方式');
+  }
+  let method = (preferredMethod && ciphers.isAead2022(preferredMethod)) ? preferredMethod : null;
   if(!method) {
     try {
       const setting = await knex('webguiSetting').where({ key: 'account' }).first();
       if(setting && setting.value) {
         const parsed = JSON.parse(setting.value);
-        if(parsed && parsed.defaultMethod && parsed.defaultMethod !== 'inherit') {
+        if(parsed && ciphers.isAead2022(parsed.defaultMethod)) {
           method = parsed.defaultMethod;
         }
       }
     } catch(err) {}
   }
-  const targetKeyMethod = (method && ciphers.isAead2022(method)) ? method : ciphers.DEFAULT_2022_METHOD;
-  const password = (!method || ciphers.isAead2022(method))
-    ? ciphers.generateAead2022Key(targetKeyMethod)
-    : getRandomPassword(16);
+  const finalMethod = method || ciphers.DEFAULT_2022_METHOD;
+  const password = ciphers.generateAead2022Key(finalMethod);
   return {
-    method: (method && method !== 'inherit') ? method : null,
+    method: finalMethod,
     password,
   };
 };
@@ -362,31 +371,28 @@ const upgradeAccountEncryption = async (id, options = {}) => {
   if(!account) {
     return Promise.reject('account not found');
   }
-  const targetMethod = options.method || ciphers.DEFAULT_2022_METHOD;
-  if(!ciphers.ALL_METHODS.includes(targetMethod)) {
-    return Promise.reject('invalid method');
+  const opts = typeof options === 'string' ? { method: options } : (options || {});
+  const targetMethod = opts.method || ciphers.DEFAULT_2022_METHOD;
+  if(!ciphers.isAead2022(targetMethod)) {
+    return Promise.reject('仅支持升级或切换到 AEAD-2022 加密方式');
   }
-  let newPassword = options.password;
-  if(ciphers.isAead2022(targetMethod)) {
-    if(newPassword) {
-      if(!ciphers.isValidAead2022Key(targetMethod, newPassword)) {
-        return Promise.reject('invalid AEAD-2022 key');
-      }
-    } else if(options.mode === 'derive') {
-      newPassword = ciphers.deriveAead2022KeyFromPassword(account.password || getRandomPassword(16), targetMethod);
-    } else if(!options.regenerate && ciphers.isValidAead2022Key(targetMethod, account.password)) {
-      newPassword = account.password;
-    } else {
-      newPassword = ciphers.generateAead2022Key(targetMethod);
+  let newPassword = opts.password;
+  if(newPassword) {
+    if(!ciphers.isValidAead2022Key(targetMethod, newPassword)) {
+      return Promise.reject('invalid AEAD-2022 key');
     }
-  } else if(!newPassword) {
-    newPassword = account.password || getRandomPassword(16);
+  } else if(opts.mode === 'derive') {
+    newPassword = ciphers.deriveAead2022KeyFromPassword(account.password || getRandomPassword(16), targetMethod);
+  } else if(!opts.regenerate && ciphers.isValidAead2022Key(targetMethod, account.password)) {
+    newPassword = account.password;
+  } else {
+    newPassword = ciphers.generateAead2022Key(targetMethod);
   }
   await knex('account_plugin').update({
     method: targetMethod,
     password: newPassword,
   }).where({ id });
-  await accountFlow.pwd(id, newPassword, targetMethod);
+  await accountFlow.pwd(id, newPassword);
   if(account.method !== targetMethod) {
     await accountFlow.edit(id);
   }

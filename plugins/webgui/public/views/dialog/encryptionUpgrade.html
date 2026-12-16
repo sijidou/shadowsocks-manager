@@ -17,6 +17,9 @@
         {{ '检测到您当前使用的连接仍在使用旧版加密或短密码，目前通过过渡兼容模式仍可正常连接。' | translate }}
         {{ '推荐升级为更安全的 AEAD-2022 加密算法并生成高强度 Base64 密钥；升级后请同步更新客户端配置或重新拉取订阅。' | translate }}
       </p>
+      <p style="margin-top: 0; line-height: 1.5; font-size: 12px; color: #e65100;" translate>
+        说明：升级为单向操作，您可在上方自选任意 AEAD-2022 算法，升级完成后仍可在 AEAD-2022 各算法间自由切换，但无法退回旧版加密。
+      </p>
       <md-input-container class="md-block">
         <label translate>目标加密方式</label>
         <md-select ng-model="publicInfo.method" ng-change="publicInfo.onMethodChange()">

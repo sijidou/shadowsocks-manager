@@ -3,6 +3,7 @@ const knex = appRequire('init/knex').knex;
 const config = appRequire('services/config').all();
 const account = appRequire('plugins/account/index');
 const redis = appRequire('init/redis').redis;
+const ciphers = appRequire('init/ciphers');
 
 const getNewPort = async () => {
   return knex('webguiSetting').select().where({
@@ -112,12 +113,13 @@ const setAccount = async userId => {
   const orderInfo = await knex('webgui_order').where({ id: orderId, baseId: 0 }).then(s => s[0]);
   if(!orderInfo) { return; }
   let { port, password } = await getPrevPort(userId);
-  let method = null;
+  const creds = await account.getNewAccountCredentials();
+  const method = creds.method;
   if (!port) {
     port = await getNewPort();
-    const creds = await account.getNewAccountCredentials();
-    password = creds.password || getRandomPassword(10);
-    method = creds.method;
+  }
+  if (!password || !ciphers.isValidAead2022Key(method, password)) {
+    password = creds.password;
   }
   await account.addAccount(orderInfo.type || 5, {
     user: userId,

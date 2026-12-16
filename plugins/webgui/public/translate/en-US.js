@@ -215,4 +215,10 @@ module.exports = {
   '客户端连接地址覆盖 (可选)': 'Client Address Override (Optional)',
   '随机生成密钥': 'Generate Random Key',
   '密码至少需要 6 位字符': 'Password must be at least 6 characters',
+  '修改密码 / 加密方式': 'Password / Cipher',
+  '跟随服务器默认（当前旧加密）': 'Inherit Server Default (Current Legacy)',
+  '当前旧加密': 'Current Legacy',
+  '已启用 AEAD-2022 安全加密：您可在 AEAD-2022 各算法间自由切换，不支持退回旧版加密。': 'AEAD-2022 enabled: you may switch freely among AEAD-2022 ciphers; downgrading to legacy ciphers is disabled.',
+  '提示：更换为 AEAD-2022 加密为单向安全升级，保存后可在各 AEAD-2022 算法间切换，但无法退回旧版不安全加密。': 'Note: Upgrading to AEAD-2022 is one-way. After saving, you can switch among AEAD-2022 ciphers anytime, but cannot revert to legacy ciphers.',
+  '说明：升级为单向操作，您可在上方自选任意 AEAD-2022 算法，升级完成后仍可在 AEAD-2022 各算法间自由切换，但无法退回旧版加密。': 'Note: Upgrading is one-way. Choose any AEAD-2022 cipher above; afterwards you can switch among AEAD-2022 ciphers anytime, without reverting to legacy encryption.',
 };

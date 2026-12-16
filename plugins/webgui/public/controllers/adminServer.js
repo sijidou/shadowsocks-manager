@@ -1,5 +1,11 @@
 const app = angular.module('app');
 const window = require('window');
+const AEAD_2022_METHODS = [
+  '2022-blake3-aes-256-gcm',
+  '2022-blake3-aes-128-gcm',
+  '2022-blake3-chacha20-poly1305',
+  '2022-blake3-chacha8-poly1305',
+];
 
 const generateServerSecret = () => {
   const bytes = new Uint8Array(24);
@@ -497,34 +503,7 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
       { value: 'ipv6', label: '单 IPv6 节点（直连 IPv6 地址）' },
       { value: 'domain', label: '单域名节点（直连域名地址）' },
     ];
-    $scope.methods = [
-      '2022-blake3-aes-256-gcm',
-      '2022-blake3-aes-128-gcm',
-      '2022-blake3-chacha20-poly1305',
-      '2022-blake3-chacha8-poly1305',
-      'aes-256-gcm',
-      'aes-128-gcm',
-      'chacha20-ietf-poly1305',
-      'xchacha20-ietf-poly1305',
-      'aes-256-cfb',
-      'aes-192-cfb',
-      'aes-128-cfb',
-      'aes-256-ctr',
-      'aes-192-ctr',
-      'aes-128-ctr',
-      'camellia-256-cfb',
-      'camellia-192-cfb',
-      'camellia-128-cfb',
-      'aes-192-gcm',
-      'rc4-md5',
-      'bf-cfb',
-      'salsa20',
-      'chacha20',
-      'chacha20-ietf',
-    ];
-    $scope.setMethod = () => {
-      $scope.server.method = $scope.methodSearch;
-    };
+    $scope.methods = [...AEAD_2022_METHODS];
     $scope.server = {
       type: $stateParams.type || 'Shadowsocks',
       name: $stateParams.name ? $stateParams.name + ' copy' :'',
@@ -534,7 +513,7 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
       clientHost: $stateParams.clientHost || '',
       port: $stateParams.port,
       password: $stateParams.password || generateServerSecret(),
-      method: $stateParams.method || '2022-blake3-aes-256-gcm',
+      method: AEAD_2022_METHODS.includes($stateParams.method) ? $stateParams.method : '2022-blake3-aes-256-gcm',
       scale: $stateParams.scale || 1,
       shift: $stateParams.shift || 0,
       key: $stateParams.key,
@@ -643,34 +622,8 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
       { value: 'ipv6', label: '单 IPv6 节点（直连 IPv6 地址）' },
       { value: 'domain', label: '单域名节点（直连域名地址）' },
     ];
-    $scope.methods = [
-      '2022-blake3-aes-256-gcm',
-      '2022-blake3-aes-128-gcm',
-      '2022-blake3-chacha20-poly1305',
-      '2022-blake3-chacha8-poly1305',
-      'aes-256-gcm',
-      'aes-128-gcm',
-      'chacha20-ietf-poly1305',
-      'xchacha20-ietf-poly1305',
-      'aes-256-cfb',
-      'aes-192-cfb',
-      'aes-128-cfb',
-      'aes-256-ctr',
-      'aes-192-ctr',
-      'aes-128-ctr',
-      'camellia-256-cfb',
-      'camellia-192-cfb',
-      'camellia-128-cfb',
-      'aes-192-gcm',
-      'rc4-md5',
-      'bf-cfb',
-      'salsa20',
-      'chacha20',
-      'chacha20-ietf',
-    ];
-    $scope.setMethod = () => {
-      $scope.server.method = $scope.methodSearch;
-    };
+    $scope.methods = [...AEAD_2022_METHODS];
+    $scope.isLockedAead2022 = true;
     $scope.serverInfoloaded = false;
     $http.get('/api/admin/tag', {
       params: {
@@ -711,7 +664,13 @@ app.controller('AdminServerController', ['$scope', '$http', '$state', 'moment', 
       $scope.server.clientHost = success.data.clientHost || '';
       $scope.server.port = +success.data.port;
       $scope.server.password = success.data.password;
-      $scope.server.method = success.data.method;
+      const currMethod = success.data.method;
+      $scope.server.method = currMethod;
+      $scope.originalMethod = currMethod;
+      $scope.isLockedAead2022 = AEAD_2022_METHODS.includes(currMethod);
+      $scope.methods = ($scope.isLockedAead2022 || !currMethod)
+        ? [...AEAD_2022_METHODS]
+        : [currMethod, ...AEAD_2022_METHODS];
       $scope.server.scale = success.data.scale;
       $scope.server.shift = success.data.shift;
       $scope.server.key = success.data.key;

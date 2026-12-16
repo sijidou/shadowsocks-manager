@@ -7,6 +7,9 @@ const crypto = require('crypto');
 const spawn = require('child_process').spawn;
 
 const run = async () => {
+  if(typeof global.isMainWorker === 'function' && !global.isMainWorker()) {
+    return;
+  }
   let runParams = config.runShadowsocks;
   let type = 'libev';
   let method = 'aes-256-gcm';
@@ -35,6 +38,15 @@ const run = async () => {
   } else {
     shadowsocks = spawn('ss-manager', [ '-v', '-m', method, '-u', '--manager-address', config.shadowsocks.address, ...pluginOptions]);
   }
+
+  const cleanup = () => {
+    try {
+      if (shadowsocks && !shadowsocks.killed) {
+        shadowsocks.kill();
+      }
+    } catch {}
+  };
+  process.once('exit', cleanup);
 
   shadowsocks.stdout.on('data', (data) => {
     // console.log(`stdout: ${data}`);

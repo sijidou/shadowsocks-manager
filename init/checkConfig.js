@@ -17,7 +17,7 @@ program
   .option('-s, --shadowsocks [address]', 'ss-manager address, sample: 127.0.0.1:6001')
   .option('-m, --manager [address]', 'manager address, sample: 0.0.0.0:6002')
   .option('-p, --password [password]', 'manager password, both server side and manager side must be equals')
-  .option('-r, --run [type]', 'run shadowsocks from child_process, sample: libev / libev:aes-256-cfb / python / python:aes-256-cfb')
+  .option('-r, --run [type]', 'run shadowsocks from child_process, sample: rust / rust:aes-256-gcm / libev / python')
   .option('--debug', 'show debug message')
   .option('--multiCore', 'multi core')
   .option('--isGfwUrl [isGfwUrl]', 'custom gfw status url')

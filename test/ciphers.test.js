@@ -126,4 +126,48 @@ describe('init/ciphers AEAD-2022 & smooth migration', () => {
       }
     );
   });
+
+  it('enforces one-way AEAD-2022 transitions and blocks downgrades or legacy switching', () => {
+    // Legacy accounts/servers can keep their exact current method
+    assert.equal(ciphers.validateMethodTransition('inherit', 'inherit').ok, true);
+    assert.equal(ciphers.validateMethodTransition(null, 'inherit').ok, true);
+    assert.equal(ciphers.validateMethodTransition('aes-256-gcm', 'aes-256-gcm').ok, true);
+    assert.equal(ciphers.validateMethodTransition('aes-256-cfb', 'aes-256-cfb').ok, true);
+
+    // Legacy accounts/servers can upgrade one-way to any AEAD-2022 method
+    for (const target of ciphers.AEAD_2022_METHODS) {
+      assert.equal(ciphers.validateMethodTransition('inherit', target).ok, true);
+      assert.equal(ciphers.validateMethodTransition(null, target).ok, true);
+      assert.equal(ciphers.validateMethodTransition('aes-256-gcm', target).ok, true);
+      assert.equal(ciphers.validateMethodTransition('aes-256-cfb', target).ok, true);
+    }
+
+    // Legacy accounts/servers cannot switch to a different insecure/legacy method
+    for (const [curr, next] of [
+      ['inherit', 'aes-256-gcm'],
+      ['aes-256-gcm', 'chacha20-ietf-poly1305'],
+      ['aes-256-cfb', 'aes-256-gcm'],
+      ['aes-256-gcm', 'inherit'],
+    ]) {
+      const res = ciphers.validateMethodTransition(curr, next);
+      assert.equal(res.ok, false);
+      assert.equal(res.code, 'NON_AEAD2022_FORBIDDEN');
+    }
+
+    // AEAD-2022 accounts/servers can switch among all AEAD-2022 ciphers freely
+    for (const curr of ciphers.AEAD_2022_METHODS) {
+      for (const next of ciphers.AEAD_2022_METHODS) {
+        assert.equal(ciphers.validateMethodTransition(curr, next).ok, true);
+      }
+    }
+
+    // AEAD-2022 accounts/servers can never downgrade back to legacy ciphers or inherit
+    for (const curr of ciphers.AEAD_2022_METHODS) {
+      for (const downgraded of ['aes-256-gcm', 'aes-128-gcm', 'chacha20-ietf-poly1305', 'aes-256-cfb', 'inherit', '']) {
+        const res = ciphers.validateMethodTransition(curr, downgraded);
+        assert.equal(res.ok, false);
+        assert.equal(res.code, 'DOWNGRADE_FORBIDDEN');
+      }
+    }
+  });
 });

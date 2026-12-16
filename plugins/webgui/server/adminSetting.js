@@ -3,6 +3,7 @@ const user = appRequire('plugins/user/index');
 const ref = appRequire('plugins/webgui_ref/index');
 const refAdmin = appRequire('plugins/webgui_ref/admin');
 const refUser = appRequire('plugins/webgui_ref/user');
+const ciphers = appRequire('init/ciphers');
 
 const setDefaultValue = (key, value) => {
   knex('webguiSetting').select().where({
@@ -28,6 +29,7 @@ setDefaultValue('account', {
     isEnable: true,
   },
   multiServerFlow: false,
+  defaultMethod: ciphers.DEFAULT_2022_METHOD,
   port: {
     start: 50000,
     end: 60000,
@@ -138,6 +140,9 @@ exports.getAccount = (req, res) => {
 
 exports.modifyAccount = (req, res) => {
   const data = req.body.data;
+  if(data && data.defaultMethod !== undefined && !ciphers.isAead2022(data.defaultMethod)) {
+    return res.status(400).send('新账号默认加密方式仅支持 AEAD-2022');
+  }
   knex('webguiSetting').update({
     value: JSON.stringify(data)
   }).where({

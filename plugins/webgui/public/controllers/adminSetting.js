@@ -97,22 +97,19 @@ app.controller('AdminSettingsController', ['$scope', '$state',
     $scope.setServerForNewUser = false;
     $scope.accountServerObj = {};
     $scope.defaultMethods = [
-      { value: 'inherit', label: '跟随节点服务器默认配置' },
       { value: '2022-blake3-aes-256-gcm', label: '2022-blake3-aes-256-gcm' },
       { value: '2022-blake3-aes-128-gcm', label: '2022-blake3-aes-128-gcm' },
       { value: '2022-blake3-chacha20-poly1305', label: '2022-blake3-chacha20-poly1305' },
       { value: '2022-blake3-chacha8-poly1305', label: '2022-blake3-chacha8-poly1305' },
-      { value: 'aes-256-gcm', label: 'aes-256-gcm' },
-      { value: 'aes-128-gcm', label: 'aes-128-gcm' },
-      { value: 'chacha20-ietf-poly1305', label: 'chacha20-ietf-poly1305' },
     ];
+    const allowedDefaultMethods = $scope.defaultMethods.map(m => m.value);
     $http.get('/api/admin/order').then(success => {
       $scope.orders = success.data.filter(f => !f.baseId);
       return $http.get('/api/admin/setting/account');
     }).then(success => {
       $scope.accountData = success.data;
-      if(!$scope.accountData.defaultMethod) {
-        $scope.accountData.defaultMethod = 'inherit';
+      if(!$scope.accountData.defaultMethod || !allowedDefaultMethods.includes($scope.accountData.defaultMethod)) {
+        $scope.accountData.defaultMethod = '2022-blake3-aes-256-gcm';
       }
       if($scope.accountData.accountForNewUser.server) {
         $scope.setServerForNewUser = true;
