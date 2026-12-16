@@ -19,8 +19,13 @@ if(typeof config === 'object') {
     acquireConnectionTimeout: 120 * 1000,
   });
 } else {
+  const fs = require('fs');
+  const path = require('path');
+  if (typeof config === 'string' && config.trim() && config.trim() !== ':memory:') {
+    fs.mkdirSync(path.dirname(path.resolve(config)), { recursive: true });
+  }
   knex = require('knex')({
-    client: 'sqlite3',
+    client: 'better-sqlite3',
     connection: {
       filename: config,
     },

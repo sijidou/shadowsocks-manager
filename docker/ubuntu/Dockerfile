@@ -3,7 +3,7 @@ LABEL maintainer="Gyteng <igyteng@gmail.com>"
 ARG SS_RUST_VERSION=1.25.0
 RUN apt-get update && \
     export DEBIAN_FRONTEND=noninteractive && \
-    apt-get install -y --no-install-recommends tzdata iproute2 curl ca-certificates xz-utils git sudo python3 python3-pip shadowsocks-libev && \
+    apt-get install -y --no-install-recommends tzdata iproute2 curl ca-certificates xz-utils git sudo libatomic1 python3 python3-pip shadowsocks-libev && \
     curl -fsSL https://deb.nodesource.com/setup_26.x | bash - && \
     apt-get install -y --no-install-recommends nodejs && \
     ARCH="$(uname -m)" && \

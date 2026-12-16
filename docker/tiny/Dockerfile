@@ -2,7 +2,7 @@ FROM ubuntu:24.04
 LABEL maintainer="Gyteng <igyteng@gmail.com>"
 RUN apt-get update && \
     export DEBIAN_FRONTEND=noninteractive && \
-    apt-get install -y --no-install-recommends tzdata iproute2 curl ca-certificates git sudo shadowsocks-libev && \
+    apt-get install -y --no-install-recommends tzdata iproute2 curl ca-certificates git sudo libatomic1 shadowsocks-libev && \
     curl -fsSL https://deb.nodesource.com/setup_26.x | bash - && \
     apt-get install -y --no-install-recommends nodejs && \
     git clone https://github.com/gyteng/shadowsocks-manager-tiny.git /ssmgr && \

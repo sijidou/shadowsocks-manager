@@ -8,7 +8,7 @@
 
 # shadowsocks-manager
 
-A shadowsocks manager tool for multi user and traffic control, modernized for **Node.js 22+ LTS**, **AEAD-2022**, **IPv6 / Single-Domain nodes**, and **end-to-end encrypted (`SSM2`) control-plane communication**.
+A shadowsocks manager tool for multi user and traffic control, modernized for **Node.js 26 Active LTS**, **AEAD-2022**, **IPv6 / Single-Domain nodes**, and **end-to-end encrypted (`SSM2`) control-plane communication**.
 
 * AI Modernization Branch (`ai/modernize-aead2022-ssm2-security`): https://github.com/sijidou/shadowsocks-manager/tree/ai/modernize-aead2022-ssm2-security
 * Legacy docs & v1 branch: [docs](https://shadowsocks.github.io/shadowsocks-manager/) / [version1](https://github.com/shadowsocks/shadowsocks-manager/tree/version1)
@@ -17,7 +17,7 @@ A shadowsocks manager tool for multi user and traffic control, modernized for **
 
 ## 核心升级与特性（Modernization Highlights）
 
-* **现代运行环境与强制 TLSv1.2+**：升级至 **Node.js `>= 22.18.0` LTS**、**Express 5**、**Knex 3**（`sqlite3@6` / `mysql2@3`，原生兼容 MySQL 8.0+ `caching_sha2_password` 与 `ONLY_FULL_GROUP_BY`）、**Gulp 5 + Webpack 5** 与 **ESLint 10**；全局强制 `tls.DEFAULT_MIN_VERSION = 'TLSv1.2'`，生产依赖 `npm audit --omit=dev` 0 漏洞。
+* **现代运行环境与强制 TLSv1.2+**：完整适配 **Node.js 26 Active LTS（已实测 `v26.15.0`，同时兼容 `^22.22.2` / `^24.15.0` LTS）**、**Express 5**、**Knex 3**（`better-sqlite3@13` 内置 N-API 预编译包免源码编译并直接兼容已有 `.sqlite` 库；`mysql2@3` 原生兼容 MySQL 8.0+ `caching_sha2_password` 与 `ONLY_FULL_GROUP_BY`）、**Gulp 5 + Webpack 5** 与 **ESLint 10**；全局强制 `tls.DEFAULT_MIN_VERSION = 'TLSv1.2'`，生产与全量依赖 `npm audit` 均为 0 漏洞。
 * **`SSM2` 节点加密通讯协议（`type: s` <-> `type: m`）**：基于临时 **X25519 ECDH**（前向保密 PFS）+ **`crypto.scrypt`** 抗暴力破解密钥拉伸（`N=32768, r=8, p=1`）+ **`HKDF-SHA256`** + 双向 **`HMAC-SHA256`** 认证 + 全帧 **`AES-256-GCM`** 认证加密 + 256 位原子防重放 + 源 IP 认证失败自动封禁；默认禁用旧版 v1 明文降级，首启自动生成 `0600` 高熵密钥，WebGUI 与 CLI 内置随机强密钥生成及强度评估。
 * **AEAD-2022（SIP022）加密与零停服平滑迁移**：支持 `2022-blake3-aes-256-gcm`、`2022-blake3-aes-128-gcm`、`2022-blake3-chacha20-poly1305` 与 `2022-blake3-chacha8-poly1305`。配合 `shadowsocks-rust` (`ssmanager`)，旧短密码账号会在同一节点上自动按端口平滑回退至 `aes-256-gcm` 保持可用；WebGUI 登录后弹窗及账号详情页提供 **立即升级 / 稍后提醒 / 暂不升级（保留旧加密）** 渐进迁移体验。
 * **单 IPv6 与单域名 `type: s` 节点支持**：支持 `hostMode`（`auto` / `ipv6` / `domain`）与 `clientHost` 客户端连接地址覆盖，彻底避免 IPv6 `:` 误切分，完整适配 `[ipv6]:port` SIP002 URL、订阅、二维码、Telegram、MAC 终端与 Clash `ipv6: true`。
@@ -33,9 +33,9 @@ A shadowsocks manager tool for multi user and traffic control, modernized for **
 
 ### 运行环境要求
 
-* **Node.js**：`>= 22.18.0`（推荐 Node.js 22 LTS，见 `.nvmrc`）
+* **Node.js**：推荐 **Node.js 26 Active LTS（`>= 26.0.0`，已实测 `v26.15.0`，见 `.nvmrc`）**；同时兼容维护期 LTS `^22.22.2` 与 `^24.15.0`（精简 Linux 系统使用官方/NodeSource Node 26 二进制时需安装 `libatomic1`）
 * **Shadowsocks 核心（`type: s` 节点）**：推荐 **`shadowsocks-rust`**（`ssmanager >= 1.15`，推荐 `1.25.0+`；若仅跑非 2022 算法可继续使用 `shadowsocks-libev`）
-* **数据库**：SQLite 3（默认）或 MySQL 5.7 / 8.0+ / MariaDB（无需关闭 `ONLY_FULL_GROUP_BY`）
+* **数据库**：SQLite 3（默认，使用 `better-sqlite3@13`）或 MySQL 5.7 / 8.0+ / MariaDB（无需关闭 `ONLY_FULL_GROUP_BY`）
 * **Redis**：多核 / 多实例部署推荐使用；单机轻量部署可在配置中设置 `redis: false` 使用内存回退存储
 
 ### 从源码安装
@@ -71,15 +71,15 @@ ssmgr -c /path/to/config.yml
 docker run --name ssmgr -idt -v ~/.ssmgr:/root/.ssmgr --net=host gyteng/ssmgr [ssmgr params...]
 ```
 
-现代镜像构建参考（Ubuntu 24.04 + Node.js LTS + `shadowsocks-rust`，详情可查看 `docker/` 目录下的各 `Dockerfile`）：
+现代镜像构建参考（Ubuntu 24.04 + Node.js 26 LTS + `shadowsocks-rust`，详情可查看 `docker/` 目录下的各 `Dockerfile`）：
 
 ```dockerfile
 FROM ubuntu:24.04
 ARG SS_RUST_VERSION=1.25.0
 RUN apt-get update && \
     export DEBIAN_FRONTEND=noninteractive && \
-    apt-get install -y --no-install-recommends tzdata iproute2 curl ca-certificates xz-utils git sudo && \
-    curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
+    apt-get install -y --no-install-recommends tzdata iproute2 curl ca-certificates xz-utils git sudo libatomic1 && \
+    curl -fsSL https://deb.nodesource.com/setup_26.x | bash - && \
     apt-get install -y --no-install-recommends nodejs && \
     ARCH="$(uname -m)" && \
     case "$ARCH" in \
@@ -277,13 +277,14 @@ npm audit --omit=dev     # 检查生产依赖安全漏洞
 
 ### 二、基础运行环境升级
 
-1. **升级 Node.js 至 `>= 22.18.0` LTS**：
+1. **升级 Node.js 至最新 Node.js 26 Active LTS（已实测 `v26.15.0`；亦兼容 `^22.22.2` / `^24.15.0`）**：
    ```bash
-   # 使用 nvm
-   nvm install 22 && nvm use 22
+   # 使用 nvm（推荐）
+   nvm install 26 && nvm use 26
 
-   # 或 Ubuntu/Debian 使用 NodeSource 22.x
-   curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+   # 或 Ubuntu/Debian 使用 NodeSource 26.x（Linux 下 Node 26 官方/NodeSource 二进制依赖 libatomic1）
+   sudo apt-get update && sudo apt-get install -y libatomic1
+   curl -fsSL https://deb.nodesource.com/setup_26.x | sudo -E bash -
    sudo apt-get install -y nodejs
    node -v
    ```
@@ -311,7 +312,7 @@ npm audit --omit=dev     # 检查生产依赖安全漏洞
 
 首次启动新版后，程序会自动完成幂等结构升级，无需人工执行 SQL：
 
-1. **字段与索引自动补齐**：自动为表增加 `account.method`、`account_plugin.method`、`server.hostMode`、`server.clientHost`、`saveFlow*.accountId` 列，以及 `idx_saveFlow*_id_accountId_time` 与 `idx_command_time` 索引。
+1. **字段与索引自动补齐**：自动为表增加 `account.method`、`account_plugin.method`、`server.hostMode`、`server.clientHost`、`saveFlow*.accountId` 列，以及 `idx_saveFlow*_id_accountId_time` 与 `idx_command_time` 索引。SQLite 默认驱动已迁移至内置 N-API 预编译包的 `better-sqlite3@13`，直接复用原有 `.sqlite` 数据文件且无需构建阶段编译。
    > ⚠️ 若旧库 `saveFlow*` 表已有数百万行历史流量，首次建复合索引可能需要数十秒至数分钟，请等待日志完成启动，勿强杀进程。
 2. **MySQL 8 兼容**：通过 `mysql2` 兼容 `caching_sha2_password` 与 `ONLY_FULL_GROUP_BY`（不再需要关闭系统级 SQL 严格模式）。
 3. **用户密码无感升级**：原有 `MD5` 密码哈希保持可读，老用户首次登录时自动验证通过并在后台升级为加盐 `crypto.scrypt` 哈希。
@@ -329,5 +330,5 @@ npm audit --omit=dev     # 检查生产依赖安全漏洞
 
 ### 六、升级后验收与回滚预案
 
-* **验收检查**：确认节点端/控制端 `node -v >= 22.18.0`；WebGUI 页面加载无 404（`plugins/webgui/libs/bundle.js` 已生成）；服务器列表心跳与版本探测正常且无 `Rejected legacy v1` / `authentication failed` 日志；分别验证旧短密码回退账号与 `2022-blake3-aes-256-gcm` 账号均可正常连接并统计流量。
+* **验收检查**：确认节点端/控制端 `node -v` 满足要求（如 `v26.15.0`）；WebGUI 页面加载无 404（`plugins/webgui/libs/bundle.js` 已生成）；服务器列表心跳与版本探测正常且无 `Rejected legacy v1` / `authentication failed` 日志；分别验证旧短密码回退账号与 `2022-blake3-aes-256-gcm` 账号均可正常连接并统计流量。
 * **紧急回滚**：停止 `ssmgr` → `git checkout master && npm install` → 使用迁移前备份的数据库文件（或 `.sql` 备份）及 `~/.ssmgr.bak.*` 恢复后重启。

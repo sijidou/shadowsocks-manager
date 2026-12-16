@@ -603,3 +603,74 @@ describe('E2E TCP manager <-> server SSM2 security over IPv6 [::1] and domain lo
   });
 });
 
+describe('Node.js 26 LTS compatibility (better-sqlite3, session store, web-push)', () => {
+  it('uses better-sqlite3 with sqlite3 dialect and idempotent dbHelper migrations', async () => {
+    const dbHelper = appRequire('init/dbHelper');
+    assert.equal(knex.client.config.client, 'better-sqlite3');
+    assert.equal(knex.client.dialect, 'sqlite3');
+
+    const tableName = 'compat_check_tbl';
+    await knex.schema.dropTableIfExists(tableName);
+    await knex.schema.createTable(tableName, table => {
+      table.increments('id').primary();
+      table.string('name');
+    });
+
+    await dbHelper.ensureColumn(knex, tableName, 'method', table => {
+      table.string('method');
+    });
+    await dbHelper.ensureColumn(knex, tableName, 'method', table => {
+      table.string('method');
+    });
+    await dbHelper.ensureIndex(knex, tableName, ['name', 'method']);
+    await dbHelper.ensureIndex(knex, tableName, ['name', 'method']);
+
+    assert.equal(await knex.schema.hasColumn(tableName, 'method'), true);
+    const indexes = await knex.raw('PRAGMA index_list(??)', [tableName]);
+    assert.equal(indexes.some(idx => idx.name === `idx_${tableName}_name_method`), true);
+    await knex.schema.dropTableIfExists(tableName);
+  });
+
+  it('persists, reads, and destroys sessions via ConnectSessionKnexStore', async () => {
+    const { ConnectSessionKnexStore } = require('connect-session-knex');
+    const store = new ConnectSessionKnexStore({
+      knex,
+      tableName: 'sessions_test',
+      createTable: true,
+      cleanupInterval: 0,
+    });
+
+    const sid = 'sess-node26-' + crypto.randomBytes(8).toString('hex');
+    const payload = { cookie: { maxAge: 60000 }, user: 42, type: 'admin' };
+    await store.set(sid, payload);
+    const loaded = await store.get(sid);
+    assert.deepEqual(loaded, payload);
+
+    await store.destroy(sid);
+    assert.equal(await store.get(sid), null);
+    await knex.schema.dropTableIfExists('sessions_test');
+  });
+
+  it('loads plugins/webgui/server/push and signs/verifies VAPID & JWS tokens without SlowBuffer', () => {
+    const pushPlugin = appRequire('plugins/webgui/server/push');
+    assert.equal(typeof pushPlugin.pushMessage, 'function');
+
+    const webpushMod = require('web-push');
+    const webpush = webpushMod.default || webpushMod;
+    const vapidKeys = webpush.generateVAPIDKeys();
+    const headers = webpush.getVapidHeaders(
+      'https://fcm.googleapis.com/fcm/send/example',
+      'mailto:admin@example.com',
+      vapidKeys.publicKey,
+      vapidKeys.privateKey,
+      'aes128gcm'
+    );
+    assert.equal(typeof headers.Authorization, 'string');
+    assert.equal(headers.Authorization.startsWith('vapid '), true);
+
+    const jws = require('jws');
+    const signed = jws.sign({ header: { alg: 'HS256' }, payload: 'node26-ok', secret: 'test-hmac-secret' });
+    assert.equal(jws.verify(signed, 'HS256', 'test-hmac-secret'), true);
+    assert.equal(jws.verify(signed, 'HS256', 'wrong-secret'), false);
+  });
+});

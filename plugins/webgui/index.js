@@ -46,8 +46,8 @@ const isHttps = useTls || String(config.plugins.webgui.site || '').startsWith('h
 
 const store = new ConnectSessionKnexStore({
   knex,
-  tablename: 'sessions',
-  createtable: true,
+  tableName: 'sessions',
+  createTable: true,
 });
 
 const sessionParser = session({
