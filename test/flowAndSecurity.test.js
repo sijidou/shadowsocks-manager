@@ -673,4 +673,29 @@ describe('Node.js 26 LTS compatibility (better-sqlite3, session store, web-push)
     assert.equal(jws.verify(signed, 'HS256', 'test-hmac-secret'), true);
     assert.equal(jws.verify(signed, 'HS256', 'wrong-secret'), false);
   });
+
+  it('builds webgui frontend assets cleanly via native async Gulp 5 tasks', async () => {
+    const repoRoot = path.resolve(__dirname, '..');
+    const gulpBin = path.join(repoRoot, 'node_modules/gulp/bin/gulp.js');
+    const result = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [gulpBin], {
+        cwd: repoRoot,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let output = '';
+      child.stdout.on('data', d => { output += d.toString(); });
+      child.stderr.on('data', d => { output += d.toString(); });
+      child.on('error', reject);
+      child.on('close', code => resolve({ code, output }));
+    });
+    assert.equal(result.code, 0, `Gulp build failed:\n${result.output}`);
+
+    const bundleStat = fs.statSync(path.join(repoRoot, 'plugins/webgui/libs/bundle.js'));
+    const libStat = fs.statSync(path.join(repoRoot, 'plugins/webgui/libs/lib.js'));
+    const cssStat = fs.statSync(path.join(repoRoot, 'plugins/webgui/libs/style.css'));
+    assert.ok(bundleStat.size > 50 * 1024, `Unexpected bundle.js size: ${bundleStat.size}`);
+    assert.ok(libStat.size > 500 * 1024, `Unexpected lib.js size: ${libStat.size}`);
+    assert.ok(cssStat.size > 1024, `Unexpected style.css size: ${cssStat.size}`);
+  });
 });
+
