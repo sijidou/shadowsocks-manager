@@ -12,7 +12,6 @@ if(typeof config === 'object') {
       password,
       database,
       charset: 'utf8mb4',
-      collate: 'utf8mb4_unicode_ci',
     },
     useNullAsDefault: true,
     pool: { min: 2, max: 10 },

@@ -999,4 +999,30 @@ describe('AEAD-2022-only additions & one-way non-downgradable encryption policy'
     );
     await new Promise(r => setTimeout(r, 150));
   });
+
+  it('initializes mysql2 without invalid ConnectionConfig warnings (no collate option)', async () => {
+    const knexPath = require.resolve('../init/knex');
+    const origKnexEntry = require.cache[knexPath];
+    const origDb = mockCfg.db;
+    const errors = [];
+    const origError = console.error;
+    let mysqlKnex = null;
+    try {
+      delete require.cache[knexPath];
+      mockCfg.db = { host: '127.0.0.1', port: 3306, user: 'u', password: 'p', database: 'd' };
+      console.error = (...args) => errors.push(args.join(' '));
+      mysqlKnex = require('../init/knex').knex;
+      const mysql2 = require('mysql2');
+      const cfg = new mysql2.ConnectionConfig(mysqlKnex.client.connectionSettings);
+      assert.equal(cfg.charsetNumber, mysql2.Charsets.UTF8MB4_GENERAL_CI);
+      assert.equal(errors.length, 0);
+    } finally {
+      console.error = origError;
+      mockCfg.db = origDb;
+      if (mysqlKnex) {
+        await mysqlKnex.destroy();
+      }
+      require.cache[knexPath] = origKnexEntry;
+    }
+  });
 });
