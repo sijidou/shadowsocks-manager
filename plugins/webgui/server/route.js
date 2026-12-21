@@ -52,8 +52,6 @@ const numericParamGuard = (req, res, next, val) => {
   'id',
   'port',
   'batchNumber',
-  'sourceUserId',
-  'refUserId',
 ].forEach(paramName => {
   app.param(paramName, numericParamGuard);
 });
@@ -95,7 +93,6 @@ const isSuperAdmin = (req, res, next) => {
 app.get('/api/home/login', home.status);
 app.get('/api/ciphers', home.getCiphers);
 app.post('/api/home/code', emailLimiter, home.sendCode);
-app.post('/api/home/ref/:refCode', home.visitRef);
 app.post('/api/home/signup', authLimiter, home.signup);
 app.post('/api/home/login', authLimiter, home.login);
 app.post('/api/home/googleLogin', authLimiter, home.googleLogin);
@@ -165,18 +162,10 @@ app.delete('/api/admin/user/:userId/:accountId', isAdmin, admin.deleteUserAccoun
 app.get('/api/admin/user/:accountId/lastConnect', isAdmin, admin.getUserPortLastConnect);
 app.put('/api/admin/user/:userId/comment', isAdmin, isSuperAdmin, adminUser.editUserComment);
 
-app.get('/api/admin/alipay', isAdmin, admin.getOrders);
-app.get('/api/admin/alipay/csv', isAdmin, isSuperAdmin, admin.getCsvOrders);
-app.get('/api/admin/alipay/recentOrder', isAdmin, admin.getRecentOrders);
-app.post('/api/admin/alipay/refund', isAdmin, isSuperAdmin, admin.alipayRefund);
-app.get('/api/admin/alipay/:userId', isAdmin, admin.getUserOrders);
 app.get('/api/admin/paypal', isAdmin, admin.getPaypalOrders);
 app.get('/api/admin/paypal/csv', isAdmin, isSuperAdmin, admin.getPaypalCsvOrders);
 app.get('/api/admin/paypal/recentOrder', isAdmin, admin.getPaypalRecentOrders);
 app.get('/api/admin/paypal/:userId', isAdmin, admin.getPaypalUserOrders);
-
-app.get('/api/admin/refOrder', isAdmin, admin.getRefOrders);
-app.get('/api/admin/refOrder/:userId', isAdmin, admin.getUserRefOrders);
 
 app.get('/api/admin/notice', isAdmin, isSuperAdmin, adminNotice.getNotice);
 app.get('/api/admin/notice/:noticeId', isAdmin, isSuperAdmin, adminNotice.getOneNotice);
@@ -192,22 +181,6 @@ app.get('/api/admin/setting/base', isAdmin, isSuperAdmin, adminSetting.getBase);
 app.put('/api/admin/setting/base', isAdmin, isSuperAdmin, adminSetting.modifyBase);
 app.get('/api/admin/setting/mail', isAdmin, isSuperAdmin, adminSetting.getMail);
 app.put('/api/admin/setting/mail', isAdmin, isSuperAdmin, adminSetting.modifyMail);
-app.get('/api/admin/setting/ref', isAdmin, adminSetting.getRef);
-app.put('/api/admin/setting/ref', isAdmin, isSuperAdmin, adminSetting.modifyRef);
-app.get('/api/admin/setting/ref/code', isAdmin, isSuperAdmin, adminSetting.getRefCode);
-app.get('/api/admin/setting/ref/code/:id', isAdmin, isSuperAdmin, adminSetting.getOneRefCode);
-app.put('/api/admin/setting/ref/code/:id', isAdmin, isSuperAdmin, adminSetting.editOneRefCode);
-app.get('/api/admin/setting/ref/user', isAdmin, isSuperAdmin, adminSetting.getRefUser);
-app.post('/api/admin/setting/ref/searchSourceUser', isAdmin, isSuperAdmin, adminSetting.searchSourceUser);
-app.post('/api/admin/setting/ref/searchRefUser', isAdmin, isSuperAdmin, adminSetting.searchRefUser);
-app.post('/api/admin/setting/ref/:sourceUserId/:refUserId/:code', isAdmin, isSuperAdmin, adminSetting.setRefForUser);
-app.get('/api/admin/ref/code', isAdmin, user.getRefCode);
-app.get('/api/admin/ref/user', isAdmin, user.getRefUser);
-app.get('/api/admin/ref/user/:userId', isAdmin, admin.getRefUserById);
-app.get('/api/admin/ref/code/:userId', isAdmin, admin.getRefCodeById);
-app.post('/api/admin/ref/code/:userId', isAdmin, admin.addRefCodeForUser);
-app.delete('/api/admin/ref/:sourceUserId/:refUserId', isAdmin, admin.deleteRefUser);
-app.delete('/api/admin/ref/:code', isAdmin, isSuperAdmin, admin.deleteRefCode);
 
 app.get('/api/admin/giftcard', isAdmin, adminGiftCard.getOrders);
 app.get('/api/admin/giftcard/list', isAdmin, adminGiftCard.listBatch);
@@ -252,36 +225,18 @@ app.get('/api/user/flow/:serverId/:accountId/lastConnect', isUser, user.getServe
 app.put('/api/user/:accountId/password', isUser, user.changeShadowsocksPassword);
 app.get('/api/user/multiServerFlow', isUser, user.getMultiServerFlowStatus);
 
-app.get('/api/user/status/alipay', isUser, user.getAlipayStatus);
-
 app.get('/api/user/order/price', isUser, user.getPrice);
-app.post('/api/user/order/qrcode', isUser, user.createOrder);
-app.post('/api/user/order/status', isUser, user.checkOrder);
 
 app.post('/api/user/giftcard/use', isUser, user.payByGiftCard);
 
 app.post('/api/user/paypal/create', isUser, user.createPaypalOrder);
 app.post('/api/user/paypal/execute', isUser, user.executePaypalOrder);
 
-app.post('/api/user/alipay/callback', user.alipayCallback);
 app.post('/api/user/paypal/callback', user.paypalCallback);
 
 app.post('/api/user/changePassword', isUser, user.changePassword);
 
-app.get('/api/user/ref/code', isUser, user.getRefCode);
-app.get('/api/user/ref/user', isUser, user.getRefUser);
-
 app.get('/api/user/order', isUser, user.getOrder);
-
-if (config.plugins.webgui_telegram && config.plugins.webgui_telegram.use) {
-  const telegram = appRequire('plugins/webgui_telegram/account');
-  app.get('/api/user/telegram/code', isUser, user.getTelegramCode);
-  app.get('/api/admin/telegram/code', isAdmin, adminSetting.getTelegramCode);
-  app.post('/api/user/telegram/unbind', isUser, user.unbindTelegram);
-  app.post('/api/admin/telegram/unbind', isAdmin, adminSetting.unbindTelegram);
-  app.get('/api/user/telegram/qrcode/:qrcodeId', telegram.qrcode);
-  app.post('/api/user/telegram/login', telegram.login);
-}
 
 if (config.plugins.webgui.gcmAPIKey && config.plugins.webgui.gcmSenderId) {
   app.post('/api/push/client', push.client);

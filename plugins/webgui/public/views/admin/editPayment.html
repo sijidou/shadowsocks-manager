@@ -12,12 +12,7 @@
                     <div flex-xs="5" flex-sm="10" flex-gt-sm="20"></div>
                     <div flex>
                         <form name="settingForm" layout="row" layout-wrap>
-                            <md-input-container class="md-block" flex="45">
-                                <label>支付宝</label>
-                                <input type="number" required name="alipay" ng-model="paymentData.alipay">
-                            </md-input-container>
-                            <div flex="10"></div>
-                            <md-input-container class="md-block" flex="45">
+                            <md-input-container class="md-block" flex="100">
                                 <label>Paypal</label>
                                 <input type="number" required name="paypal" ng-model="paymentData.paypal">
                             </md-input-container>
@@ -28,10 +23,6 @@
                             <md-input-container class="md-block" flex="100">
                                 <label>订单名称</label>
                                 <input type="text" required name="orderName" ng-model="paymentData.orderName">
-                            </md-input-container>
-                            <md-input-container class="md-block" flex="100">
-                                <label>邀请获得时长</label>
-                                <input type="text" required name="refTime" ng-model="paymentData.refTime" placeholder="1d2h3m">
                             </md-input-container>
                         </form>
                     </div>

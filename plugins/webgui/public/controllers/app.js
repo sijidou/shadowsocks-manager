@@ -206,21 +206,6 @@ app
       }, 90 * 1000);
     };
 
-    const getPriceList = () => {
-      $http.get('/api/user/order/price').then(success => {
-        $scope.orders = success.data.sort((a, b) => a.alipay - b.alipay);
-      });
-    };
-    getPriceList();
-
-    $scope.getQrcode = (orderId) => {
-      $http.post('/api/user/order/qrcode', {
-        orderId,
-      }).then(success => {
-        $scope.pay.qrcode = success.data.qrCode;
-        $scope.pay.status = 'pay';
-      });
-    };
   }
 ])
 .controller('AppLoginController', ['$scope', '$state', 'alertDialog', 'homeApi', 'configManager', '$http', '$localStorage',

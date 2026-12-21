@@ -49,23 +49,15 @@
                     </md-input-container>
                 </div>
                 <div layout="row" layout-align="space-between center">
-                    <md-input-container class="md-block" flex="45">
-                        <label translate>支付宝</label>
-                        <input type="number" step="any" name="alipay" ng-model="order.alipay">
-                    </md-input-container>
-                    <md-input-container class="md-block" flex="45">
+                    <md-input-container class="md-block" flex="100">
                         <label translate>Paypal</label>
                         <input type="number" step="any" name="paypal" ng-model="order.paypal">
                     </md-input-container>
                 </div>
                 <div layout="row" layout-align="space-between center" ng-hide="order.baseId">
-                    <md-input-container class="md-block" flex="45">
+                    <md-input-container class="md-block" flex="100">
                         <label translate>流量</label>
                         <input type="text" name="flow" ng-model="order.flowStr">
-                    </md-input-container>
-                    <md-input-container class="md-block" flex="45">
-                        <label translate>邀请获得时长</label>
-                        <input type="text" name="refTime" ng-model="order.refTimeStr">
                     </md-input-container>
                 </div>
                 <div layout="row" layout-align="space-between center" ng-show="order.baseId">

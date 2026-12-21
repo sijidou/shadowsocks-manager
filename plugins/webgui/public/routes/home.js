@@ -32,11 +32,6 @@ app.config(['$stateProvider', $stateProvider => {
       controller: 'HomeMacLoginController',
       templateUrl: `${ cdn }/public/views/home/macLogin.html`,
     })
-    .state('home.telegramLogin', {
-      url: '/login/telegram/:token',
-      controller: 'HomeTelegramLoginController',
-      templateUrl: `${ cdn }/public/views/home/telegramLogin.html`,
-    })
     .state('home.signup', {
       url: '/signup',
       controller: 'HomeSignupController',
@@ -46,16 +41,6 @@ app.config(['$stateProvider', $stateProvider => {
       url: '/password/reset/:token',
       controller: 'HomeResetPasswordController',
       templateUrl: `${ cdn }/public/views/home/resetPassword.html`,
-    })
-    .state('home.refInput', {
-      url: '/ref',
-      controller: 'HomeRefInputController',
-      templateUrl: `${ cdn }/public/views/home/refInput.html`,
-    })
-    .state('home.ref', {
-      url: '/ref/:refId',
-      controller: 'HomeRefController',
-      templateUrl: `${ cdn }/public/views/home/ref.html`,
     })
     .state('home.social', {
       url: '/social',

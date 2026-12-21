@@ -21,10 +21,11 @@ A shadowsocks manager tool for multi user and traffic control, modernized for **
 * **`SSM2` 节点加密通讯协议（`type: s` <-> `type: m`）**：基于临时 **X25519 ECDH**（前向保密 PFS）+ **`crypto.scrypt`** 抗暴力破解密钥拉伸（`N=32768, r=8, p=1`）+ **`HKDF-SHA256`** + 双向 **`HMAC-SHA256`** 认证 + 全帧 **`AES-256-GCM`** 认证加密 + 256 位原子防重放 + 源 IP 认证失败自动封禁；默认禁用旧版 v1 明文降级，首启自动生成 `0600` 高熵密钥，WebGUI 与 CLI 内置随机强密钥生成及强度评估。
 * **AEAD-2022（SIP022）加密、单向升级与零停服平滑迁移**：聚焦广泛支持的主流加密——`2022-blake3-aes-256-gcm`、`2022-blake3-aes-128-gcm` 与 `2022-blake3-chacha20-poly1305`（已剔除缺乏客户端普及度的 `chacha8`/`chacha12` 变体，存量记录自动平滑映射至 `chacha20`）。**所有新增服务器、新增账号及默认配置仅允许 AEAD-2022**；配合 `shadowsocks-rust` (`ssmanager`)，存量旧短密码账号继续通过按端口回退至 `aes-256-gcm` 保持可用，WebGUI 登录后弹窗及账号页支持老用户**单向**平滑升级为任意主流 AEAD-2022 算法，升级后可在 3 种 AEAD-2022 算法间自由切换且**不可降级退回**老旧不安全算法。
 * **多客户端现代订阅与分流规则**：统一重构 **Shadowrocket**（节点订阅 + 独立 `.conf` 规则配置 + `REMARKS`/`STATUS` 元数据）、**Clash / Mihomo YAML**（Fake-IP + DoH DNS + Sniffer + 13 个策略组）、**`sing-box` 1.12+/1.14+ JSON**（`.srs` 二进制规则集、DoH 类型化 DNS、TUN/Mixed 入站与 WireGuard Endpoints）与 **`shadowsocks-android`（SIP008 JSON）**（标准 RFC 4122 UUID、`route` 分流枚举、`bytes_used`/`bytes_remaining` 与插件参数透传），支持标准 `Subscription-Userinfo` 响应头、`User-Agent` 自动识别与 URL-Safe Base64 SIP002 二维码。
-* **单 IPv6 与单域名 `type: s` 节点支持**：支持 `hostMode`（`auto` / `ipv6` / `domain`）与 `clientHost` 客户端连接地址覆盖，彻底避免 IPv6 `:` 误切分，完整适配 `[ipv6]:port` SIP002 URL、订阅、二维码、Telegram、MAC 终端与 Clash `ipv6: true`。
+* **单 IPv6 与单域名 `type: s` 节点支持**：支持 `hostMode`（`auto` / `ipv6` / `domain`）与 `clientHost` 客户端连接地址覆盖，彻底避免 IPv6 `:` 误切分，完整适配 `[ipv6]:port` SIP002 URL、订阅、二维码、MAC 终端与 Clash `ipv6: true`。
+* **精简冗余插件**：已移除 `telegram`、`webgui_telegram`、`alipay` 与 `webgui_ref`（邀请码）插件及相关前后端功能（旧 YAML 配置文件若仍保留相关字段，启动时会自动告警并跳过）。
 * **全面安全加固与流量统计重构**：
   * 用户密码升级为加盐 `crypto.scrypt` 哈希并无感迁移旧 `MD5` 密码；
-  * 持久化随机 `sessionSecret`、`helmet` 安全头、登录/重置/订阅接口限流、子管理员组隔离、一次性邮箱/Telegram 验证码、防 SSRF IP 归属查询、AngularJS SCE 与 Markdown 净化；
+  * 持久化随机 `sessionSecret`、`helmet` 安全头、登录/重置/订阅接口限流、子管理员组隔离、一次性邮箱验证码、防 SSRF IP 归属查询、AngularJS SCE 与 Markdown 净化；
   * 两阶段防丢数防重复采集流量、跨夏令时自然日聚合、复合索引（`idx_saveFlow*_id_accountId_time`）加速、`TB`/`PB` 单位展示；
   * 内置 TTL 内存存储，单进程场景下可设 `redis: false` 免依赖 Redis 运行。
 
@@ -331,7 +332,6 @@ node server.js -c /path/to/m.yml
 
 ### 插件文档
 
-* [telegram](plugins/telegram/README.md)
 * [freeAccount](plugins/freeAccount/README.md)
 * [webgui](plugins/webgui/README.md)
 
@@ -362,7 +362,7 @@ Usage: ssmgr [options]
 ```bash
 npm run build            # 使用 Gulp 5 + Webpack 5 编译 WebGUI 前端资源
 npm run check            # 运行 ESLint 10 静态检查
-npm test                 # 运行全部 13 个单元与端到端安全测试套件（共 34 个测试用例）
+npm test                 # 运行全部 14 个单元与端到端安全测试套件（共 37 个测试用例）
 npm audit --omit=dev     # 检查生产依赖安全漏洞
 ```
 

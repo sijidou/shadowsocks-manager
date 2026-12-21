@@ -11,16 +11,11 @@ const config = appRequire('services/config').all();
 const giftcard = appRequire('plugins/giftcard');
 const log4js = require('log4js');
 const logger = log4js.getLogger('webgui');
-const ref = appRequire('plugins/webgui_ref/index');
-const refUser = appRequire('plugins/webgui_ref/user');
-const refOrder = appRequire('plugins/webgui_ref/order');
 const crypto = require('crypto');
 const flowPack = appRequire('plugins/webgui_order/flowPack');
-const alipayPlugin = appRequire('plugins/alipay/index');
 const macAccountPlugin = appRequire('plugins/macAccount/index');
 const accountFlow = appRequire('plugins/account/accountFlow');
 const webguiTag = appRequire('plugins/webgui_tag');
-const alipay = appRequire('plugins/alipay/index');
 const webguiFreeAccount = appRequire('plugins/webgui_free_account/index');
 const ciphers = appRequire('init/ciphers');
 const netUtils = appRequire('init/netUtils');
@@ -370,42 +365,6 @@ exports.upgradeAllAccountsEncryption = async (req, res) => {
   }
 };
 
-exports.createOrder = async (req, res) => {
-  try {
-    const userId = req.session.user;
-    const accountId = req.body.accountId ? +req.body.accountId : null;
-    const orderId = req.body.orderId;
-    if (accountId) {
-      const own = await knex('account_plugin').where({ id: accountId, userId }).first();
-      if (!own) {
-        return res.status(403).end();
-      }
-    }
-    const alipayOrder = await alipay.createOrder(userId, accountId, orderId);
-    return res.send(alipayOrder);
-  } catch(err) {
-    console.log(err);
-    res.status(403).end();
-  }
-};
-
-exports.checkOrder = (req, res) => {
-  const orderId = req.body.orderId;
-  alipay.checkOrder(orderId).then(success => {
-    return res.send({ status: success });
-  }).catch(() => {
-    res.status(403).end();
-  });
-};
-
-exports.alipayCallback = (req, res) => {
-  const signStatus = alipay.verifyCallback(req.body);
-  if (signStatus === false) {
-    return res.send('error');
-  }
-  return res.send('success');
-};
-
 exports.getPrice = async (req, res) => {
   try {
     const accountId = +req.query.accountId;
@@ -496,12 +455,6 @@ exports.getNotice = async (req, res) => {
   }
 };
 
-exports.getAlipayStatus = (req, res) => {
-  return res.send({
-    status: config.plugins.alipay && config.plugins.alipay.use,
-  });
-};
-
 exports.getMultiServerFlowStatus = (req, res) => {
   knex('webguiSetting').select().where({
     key: 'account',
@@ -563,28 +516,6 @@ exports.changePassword = (req, res) => {
   }
   const userId = req.session.user;
   user.changePassword(userId, oldPassword, newPassword).then(() => {
-    res.send('success');
-  }).catch(err => {
-    console.log(err);
-    res.status(403).end();
-  });
-};
-
-exports.getTelegramCode = (req, res) => {
-  const telegramUser = appRequire('plugins/webgui_telegram/user');
-  const userId = req.session.user;
-  telegramUser.getCode(userId).then(success => {
-    res.send(success);
-  }).catch(err => {
-    console.log(err);
-    res.status(403).end();
-  });
-};
-
-exports.unbindTelegram = (req, res) => {
-  const telegramUser = appRequire('plugins/webgui_telegram/user');
-  const userId = req.session.user;
-  telegramUser.unbindUser(userId).then(() => {
     res.send('success');
   }).catch(err => {
     console.log(err);
@@ -670,29 +601,6 @@ exports.payByGiftCard = async (req, res) => {
     logger.error(`使用充值码时出现错误：${err.toString()}`);
     res.status(500).end();
   }
-};
-
-exports.getRefCode = (req, res) => {
-  const userId = +req.session.user;
-  refUser.getRefCode(userId).then(success => {
-    const result = success.filter(f => {
-      return f.count < f.maxUser;
-    });
-    res.send(result);
-  }).catch(err => {
-    console.log(err);
-    res.status(403).end();
-  });
-};
-
-exports.getRefUser = (req, res) => {
-  const userId = +req.session.user;
-  refUser.getRefUser(userId).then(success => {
-    res.send(success);
-  }).catch(err => {
-    console.log(err);
-    res.status(403).end();
-  });
 };
 
 exports.getAccountSubscribe = async (req, res) => {
@@ -809,18 +717,10 @@ exports.getOrder = async (req, res) => {
     const userId = req.session.user;
     let orders = [];
 
-    if(config.plugins.alipay && config.plugins.alipay.use) {
-      const alipayOrders = await alipayPlugin.getUserFinishOrder(userId);
-      orders = [...orders, ...alipayOrders];
-    }
-
     if(config.plugins.paypal && config.plugins.paypal.use) {
       const paypalOrders = await paypal.getUserFinishOrder(userId);
       orders = [...orders, ...paypalOrders];
     }
-
-    const refOrders = await refOrder.getUserFinishOrder(userId);
-    orders = [...orders, ...refOrders];
 
     if(config.plugins.giftcard && config.plugins.giftcard.use) {
       const giftCardOrders = await giftcard.getUserFinishOrder(userId);

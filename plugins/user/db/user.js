@@ -9,7 +9,6 @@ const createTable = async() => {
       table.increments('id').primary();
       table.string('username').unique();
       table.string('email');
-      table.string('telegram');
       table.string('password');
       table.string('type');
       table.bigInteger('createTime');

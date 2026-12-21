@@ -20,40 +20,12 @@ app.factory('payDialog' , [ '$mdDialog', '$interval', '$timeout', '$http', '$loc
     }],
     payType: [],
   };
-  if(publicInfo.config.alipay) { publicInfo.payType.push({ type: 'alipay', name: '支付宝' }); }
   if(publicInfo.config.paypal) { publicInfo.payType.push({ type: 'paypal', name: 'Paypal' }); }
   if(publicInfo.config.giftcard) { publicInfo.payType.push({ type: 'giftcard', name: '充值码' }); }
   publicInfo.myPayType = publicInfo.payType[0] ? publicInfo.payType[0].type : undefined;
   let dialogPromise = null;
   const createOrder = () => {
-    publicInfo.status = 'loading';
-    if(publicInfo.config.alipay && publicInfo.myPayType === 'alipay') {
-      $http.post('/api/user/order/qrcode', {
-        accountId: publicInfo.accountId,
-        orderId: publicInfo.orderId,
-      }).then(success => {
-        publicInfo.myOrderId = success.data.orderId;
-        publicInfo.qrCode = success.data.qrCode;
-        publicInfo.status = 'pay';
-
-        interval = $interval(() => {
-          $http.post('/api/user/order/status', {
-            orderId: publicInfo.myOrderId,
-          }).then(success => {
-            const orderStatus = success.data.status;
-            if(orderStatus === 'TRADE_SUCCESS' || orderStatus === 'FINISH') {
-              publicInfo.status = 'success';
-              publicInfo.message = '订单会在两分钟内生效，请稍候';
-              interval && $interval.cancel(interval);
-            }
-          });
-        }, 5 * 1000);
-      }).catch(() => {
-        publicInfo.status = 'error';
-      });
-    } else {
-      publicInfo.status = 'pay';
-    }
+    publicInfo.status = 'pay';
     const env = publicInfo.config.paypalMode === 'sandbox' ? 'sandbox' : 'production';
     if(publicInfo.myPayType === 'paypal') {
       paypal.Button.render({
@@ -91,9 +63,7 @@ app.factory('payDialog' , [ '$mdDialog', '$interval', '$timeout', '$http', '$loc
       }, '#paypal-button-container');
     }
   };
-  let interval = null;
   const close = () => {
-    interval && $interval.cancel(interval);
     $mdDialog.hide();
   };
   publicInfo.createOrder = createOrder;
@@ -111,16 +81,6 @@ app.factory('payDialog' , [ '$mdDialog', '$interval', '$timeout', '$http', '$loc
           return {};
         }
         return { 'min-width': '405px' };
-      };
-      $scope.getQrCodeSize = () => {
-        if($mdMedia('xs') || $mdMedia('sm')) {
-          return 200;
-        }
-        return 250;
-      };
-      $scope.qrCode = () => { return $scope.publicInfo.qrCode || 'invalid qrcode'; };
-      $scope.pay = () => {
-        window.location.href = $scope.publicInfo.qrCode;
       };
     }],
     clickOutsideToClose: false,

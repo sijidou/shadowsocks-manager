@@ -23,25 +23,17 @@ const addDefaultOrder = async () => {
         name: oldData[types[type]].orderName || types[type],
         type: type <= 5 ? type : 3,
         cycle,
-        alipay: oldData[types[type]].alipay || 99,
         paypal: oldData[types[type]].paypal || 99,
         autoRemove: oldData[types[type]].autoRemove ? 1 : 0,
         multiServerFlow: oldData[types[type]].multiServerFlow ? 1 : 0,
         changeOrderType: 1,
         flow: oldData[types[type]].flow * 1000 * 1000 || 1000 * 1000 * 1000,
         server: oldData[types[type]].server ? JSON.stringify(oldData[types[type]].server) : null,
-        refTime: 0,
       });
     }
     await knex(tableName).insert(insertData);
   }
   return;
-};
-
-const fixRefTime = async () => {
-  await knex.schema.alterTable(tableName, function(table) {
-    table.bigInteger('refTime').alter();
-  });
 };
 
 const createTable = async () => {
@@ -78,7 +70,6 @@ const createTable = async () => {
       });
     }
     await addDefaultOrder();
-    await fixRefTime();
     return;
   }
   await knex.schema.createTable(tableName, function(table) {
@@ -89,10 +80,8 @@ const createTable = async () => {
     table.string('comment', 16384).defaultTo('');
     table.integer('type');
     table.integer('cycle');
-    table.float('alipay');
     table.float('paypal');
     table.bigInteger('flow');
-    table.bigInteger('refTime');
     table.string('server');
     table.integer('autoRemove').defaultTo(0);
     table.bigInteger('autoRemoveDelay').defaultTo(0);

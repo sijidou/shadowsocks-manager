@@ -46,7 +46,7 @@ app.controller('AdminController', ['$scope', '$mdMedia', '$mdSidenav', '$state',
       name: '订单',
       icon: 'attach_money',
       click: 'admin.pay',
-      hide: !($scope.config.paypal || $scope.config.giftcard || $scope.config.refCode || $scope.config.alipay),
+      hide: !($scope.config.paypal || $scope.config.giftcard),
     }, {
       name: '设置',
       icon: 'settings',
@@ -187,7 +187,6 @@ app.controller('AdminController', ['$scope', '$mdMedia', '$mdSidenav', '$state',
     if($localStorage.admin.indexInfo) {
       $scope.signupUsers = $localStorage.admin.indexInfo.data.signup;
       $scope.loginUsers = $localStorage.admin.indexInfo.data.login;
-      $scope.orders = $localStorage.admin.indexInfo.data.order;
       $scope.paypalOrders = $localStorage.admin.indexInfo.data.paypalOrder;
       $scope.topFlow = $localStorage.admin.indexInfo.data.topFlow;
     }
@@ -214,7 +213,6 @@ app.controller('AdminController', ['$scope', '$mdMedia', '$mdSidenav', '$state',
         };
         $scope.signupUsers = success.signup;
         $scope.loginUsers = success.login;
-        $scope.orders = success.order;
         $scope.paypalOrders = success.paypalOrder;
         $scope.topFlow = success.topFlow;
       });
@@ -295,10 +293,8 @@ app.controller('AdminController', ['$scope', '$mdMedia', '$mdSidenav', '$state',
     $scope.myPayType = '';
     let tabSwitchTime = 0;
     $scope.payTypes = [];
-    if($scope.config.alipay) { $scope.payTypes.push({ name: '支付宝' }); }
     if($scope.config.paypal) { $scope.payTypes.push({ name: 'Paypal' }); }
     if($scope.config.giftcard) { $scope.payTypes.push({ name: '充值码' }); }
-    if($scope.config.refCode) { $scope.payTypes.push({ name: '邀请码' }); }
     if($scope.payTypes.length) {
       $scope.myPayType = $stateParams.myPayType || $scope.payTypes[0].name;
       $scope.defaultTabIndex = 0;

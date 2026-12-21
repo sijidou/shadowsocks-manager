@@ -49,10 +49,8 @@ app
       orderType: 'normal',
       type: 2,
       cycle: 1,
-      alipay: 0,
       paypal: 0,
       flow: 100000000,
-      refTime: 0,
       autoRemove: 0,
       autoRemoveDelay: 0,
       autoRemoveDelayStr: '0',
@@ -86,13 +84,11 @@ app
     });
     
     $scope.order.flowStr = $filter('flowNum2Str')($scope.order.flow);
-    $scope.order.refTimeStr = $filter('timeNum2Str')($scope.order.refTime);
     $scope.order.orderServer = !!$scope.order.server;
     $scope.orderServerObj = {};
     $scope.cancel = () => { $state.go('admin.order'); };
     $scope.confirm = () => {
       $scope.order.flow = $filter('flowStr2Num')($scope.order.flowStr);
-      $scope.order.refTime = $filter('timeStr2Num')($scope.order.refTimeStr);
       $scope.order.autoRemoveDelay = $filter('timeStr2Num')($scope.order.autoRemoveDelayStr);
       const server = Object.keys($scope.orderServerObj)
       .map(m => {
@@ -110,10 +106,8 @@ app
           comment: $scope.order.comment,
           type: $scope.order.type,
           cycle: $scope.order.cycle,
-          alipay: $scope.order.alipay,
           paypal: $scope.order.paypal,
           flow: $scope.order.flow,
-          refTime: $scope.order.refTime,
           autoRemove: $scope.order.autoRemove,
           autoRemoveDelay: $scope.order.autoRemoveDelay,
           portRange: $scope.order.portRange,
@@ -131,7 +125,6 @@ app
           name: $scope.order.name,
           shortComment: $scope.order.shortComment,
           comment: $scope.order.comment,
-          alipay: $scope.order.alipay,
           paypal: $scope.order.paypal,
           flow: $scope.order.flow,
           group: $scope.orderGroup,
@@ -212,7 +205,6 @@ app
         return !f.baseId;
       });
       $scope.order.flowStr = $filter('flowNum2Str')($scope.order.flow);
-      $scope.order.refTimeStr = $filter('timeNum2Str')($scope.order.refTime);
       $scope.order.autoRemoveDelayStr = $filter('timeNum2Str')($scope.order.autoRemoveDelay);
       $scope.order.orderServer = !!$scope.order.server;
       $scope.orderServerObj = {};
@@ -303,7 +295,6 @@ app
     };
     $scope.confirm = () => {
       $scope.order.flow = $filter('flowStr2Num')($scope.order.flowStr);
-      $scope.order.refTime = $filter('timeStr2Num')($scope.order.refTimeStr);
       $scope.order.autoRemoveDelay = $filter('timeStr2Num')($scope.order.autoRemoveDelayStr);
       const server = Object.keys($scope.orderServerObj)
       .map(m => {
@@ -321,10 +312,8 @@ app
           comment: $scope.order.comment,
           type: $scope.order.type,
           cycle: $scope.order.cycle,
-          alipay: $scope.order.alipay,
           paypal: $scope.order.paypal,
           flow: $scope.order.flow,
-          refTime: $scope.order.refTime,
           autoRemove: $scope.order.autoRemove,
           autoRemoveDelay: $scope.order.autoRemoveDelay,
           portRange: $scope.order.portRange,
@@ -345,10 +334,8 @@ app
           comment: $scope.order.comment,
           type: $scope.order.type,
           cycle: $scope.order.cycle,
-          alipay: $scope.order.alipay,
           paypal: $scope.order.paypal,
           flow: $scope.order.flow,
-          refTime: $scope.order.refTime,
           autoRemove: $scope.order.autoRemove,
           autoRemoveDelay: $scope.order.autoRemoveDelay,
           portRange: $scope.order.portRange,

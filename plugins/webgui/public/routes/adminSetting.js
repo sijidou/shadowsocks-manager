@@ -54,11 +54,6 @@ app.config(['$stateProvider', $stateProvider => {
       controller: 'AdminPasswordSettingController',
       templateUrl: `${ cdn }/public/views/admin/changePassword.html`,
     })
-    .state('admin.telegramSetting', {
-      url: '/settings/telegram',
-      controller: 'AdminTelegramSettingController',
-      templateUrl: `${ cdn }/public/views/admin/telegramSetting.html`,
-    })
     .state('admin.listGiftCardBatch', {
       url: '/settings/giftcard',
       controller: 'AdminGiftCardController',
@@ -83,36 +78,6 @@ app.config(['$stateProvider', $stateProvider => {
       url: '/settings/editGroup/:groupId',
       controller: 'AdminEditGroupController',
       templateUrl: `${ cdn }/public/views/admin/editGroup.html`
-    })
-    .state('admin.refSetting', {
-      url: '/settings/ref',
-      controller: 'AdminRefSettingController',
-      templateUrl: `${ cdn }/public/views/admin/refSetting.html`
-    })
-    .state('admin.refCodeList', {
-      url: '/settings/refCodeList',
-      controller: 'AdminRefCodeListController',
-      templateUrl: `${ cdn }/public/views/admin/refCodeList.html`
-    })
-    .state('admin.editRefCode', {
-      url: '/settings/refCode/:id',
-      controller: 'AdminEditRefCodeController',
-      templateUrl: `${ cdn }/public/views/admin/editRefCode.html`
-    })
-    .state('admin.refUserList', {
-      url: '/settings/refUserList',
-      controller: 'AdminRefUserListController',
-      templateUrl: `${ cdn }/public/views/admin/refUserList.html`
-    })
-    .state('admin.myRefCode', {
-      url: '/settings/myRefCode',
-      controller: 'AdminMyRefCodeController',
-      templateUrl: `${ cdn }/public/views/admin/myRefCode.html`
-    })
-    .state('admin.addRefUser', {
-      url: '/settings/addRefUser',
-      controller: 'AdminAddRefUserController',
-      templateUrl: `${ cdn }/public/views/admin/addRefUser.html`
     })
 
     .state('admin.order', {

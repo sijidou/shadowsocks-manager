@@ -1,5 +1,4 @@
 const user = appRequire('plugins/user/index');
-const refUser = appRequire('plugins/webgui_ref/user');
 const account = appRequire('plugins/account/index');
 const log4js = require('log4js');
 const logger = log4js.getLogger('webgui');
@@ -16,8 +15,6 @@ exports.getOneUser = async (req, res) => {
     }
     const group = req.adminInfo.id === 1 ? -1 : req.adminInfo.group;
     userInfo.account = await account.getAccount({ userId, group });
-    const ref = await refUser.getRefSourceUser(userId);
-    userInfo.ref = ref;
     return res.send(userInfo);
   } catch(err) {
     console.log(err);
@@ -62,7 +59,6 @@ exports.getUsers = async (req, res) => {
         lastLogin: m.lastLogin,
         username: m.username,
         port: m.port,
-        alipay: m.alipay,
       };
     });
     return res.send(result);

@@ -156,7 +156,6 @@ const sendMail = async (to, subject, text, options = {}) => {
     remark: options.remark,
     ip: options.ip,
     session: options.session,
-    telegramId: options.telegramId,
     time: Date.now(),
   });
   return;
@@ -183,7 +182,6 @@ const sendCode = async (to, subject = 'subject', text, options = {}) => {
       remark: code,
       ip: options.ip,
       session: options.session,
-      telegramId: options.telegramId,
     });
     logger.info(`[${ to }] Send code: ${ code }`);
     return code;
@@ -214,38 +212,6 @@ const checkCode = async (email, code) => {
   }
 };
 
-const checkCodeFromTelegram = async (telegramId, code) => {
-  logger.info(`Telegram[${ telegramId }] Check code: ${ code }`);
-  const sendEmailTime = 10;
-  try {
-    const now = Date.now();
-    const findEmail = await knex('email').where({
-      telegramId,
-      remark: String(code || ''),
-      type: 'code',
-    }).whereBetween('time', [now - sendEmailTime * 60 * 1000, now]);
-    if(findEmail.length === 0) {
-      throw new Error('Email or code not found');
-    }
-    const consumed = await knex('email').where({
-      telegramId,
-      remark: String(code || ''),
-      type: 'code',
-      time: findEmail[0].time,
-    }).update({
-      type: 'code_used',
-    });
-    if(!consumed) {
-      throw new Error('Email or code already used');
-    }
-    return findEmail[0];
-  } catch(err) {
-    logger.error(`Check code fail: ${ err }`);
-    return Promise.reject(err);
-  }
-};
-
-exports.checkCodeFromTelegram = checkCodeFromTelegram;
 exports.checkCode = checkCode;
 exports.sendCode = sendCode;
 exports.sendMail = sendMail;

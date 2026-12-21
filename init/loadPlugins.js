@@ -7,7 +7,15 @@ const logger = log4js.getLogger('system');
 
 const pluginLists = [];
 
+const pluginExists = name => {
+  return fs.existsSync(path.resolve(__dirname, `../plugins/${ name }/index.js`));
+};
+
 const loadOnePluginDb = async name => {
+  if (!pluginExists(name)) {
+    logger.warn(`Plugin [ ${ name } ] does not exist or has been removed, skipping.`);
+    return;
+  }
   const promises = [];
   logger.info(`Load plugin db: [ ${ name } ]`);
   try {
@@ -29,6 +37,10 @@ const loadOnePluginDb = async name => {
       const dependence = appRequire(`plugins/${ name }/dependence`);
       logger.info(`Load plugin dependence: [ ${ name } ]`);
       dependence.forEach(pluginName => {
+        if(!pluginExists(pluginName)) {
+          logger.warn(`Plugin [ ${ pluginName } ] does not exist or has been removed, skipping.`);
+          return;
+        }
         if(pluginLists.indexOf(pluginName) < 0) {
           pluginLists.push(pluginName);
         }
@@ -40,6 +52,10 @@ const loadOnePluginDb = async name => {
 };
 
 const loadOnePlugin = name => {
+  if (!pluginExists(name)) {
+    logger.warn(`Plugin [ ${ name } ] does not exist or has been removed, skipping.`);
+    return;
+  }
   logger.info(`Load plugin: [ ${ name } ]`);
   appRequire(`plugins/${ name }/index`);
 };
@@ -53,6 +69,10 @@ const loadPlugins = () => {
   }
   for(const name in config.plugins) {
     if(config.plugins[name].use) {
+      if (!pluginExists(name)) {
+        logger.warn(`Plugin [ ${ name } ] does not exist or has been removed, skipping.`);
+        continue;
+      }
       pluginLists.push(name);
     }
   }

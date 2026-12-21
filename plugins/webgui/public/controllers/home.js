@@ -103,7 +103,7 @@ app
       $scope.sendCodeTime = 0;
       $scope.sendCode = () => {
         alertDialog.loading().then(() => {
-          return homeApi.sendCode($scope.user.email, $scope.home.refId);
+          return homeApi.sendCode($scope.user.email);
         })
         .then(success => {
           alertDialog.show('验证码已发至邮箱', '确定');
@@ -122,7 +122,7 @@ app
       };
       $scope.signup = () => {
         alertDialog.loading().then(() => {
-          return homeApi.userSignup($scope.user.email, $scope.user.code, $scope.user.password, $scope.home.refId);
+          return homeApi.userSignup($scope.user.email, $scope.user.code, $scope.user.password);
         })
         .then(userType => {
           alertDialog.show('用户注册成功', '确定').then(success => {
@@ -193,51 +193,6 @@ app
         $localStorage.user = {};
         $state.go('home.index');
       });
-    }
-  ])
-  .controller('HomeTelegramLoginController', ['$scope', '$http', '$state', '$stateParams', '$localStorage', 'configManager', 'alertDialog',
-    ($scope, $http, $state, $stateParams, $localStorage, configManager, alertDialog) => {
-      if($scope.config.status) {
-        alertDialog.show('请先退出登录再访问telegram登录链接', '确定');
-        return; 
-      }
-      const token = $stateParams.token;
-      configManager.deleteConfig();
-      $http.post('/api/user/telegram/login', {
-        token,
-      }).then(() => {
-        $localStorage.user = {};
-        $state.go('user.index');
-      }).catch(() => {
-        $localStorage.home = {};
-        $localStorage.user = {};
-        $state.go('home.index');
-      });
-    }
-  ])
-  .controller('HomeRefController', ['$scope', '$state', '$stateParams', '$http', 'alertDialog',
-    ($scope, $state, $stateParams, $http, alertDialog) => {
-      if($scope.config.status) {
-        alertDialog.show('请先退出登录再访问邀请链接', '确定');
-        return; 
-      }
-      const refId = $stateParams.refId;
-      $scope.home.refId = refId;
-      $scope.home.refIdValid = false;
-      $http.post(`/api/home/ref/${ refId }`).then(success => {
-        $scope.home.refIdValid = success.data.valid;
-        $state.go('home.signup');
-      });
-    }
-  ])
-  .controller('HomeRefInputController', ['$scope', '$state', '$stateParams', '$http', 'alertDialog',
-    ($scope, $state, $stateParams, $http, alertDialog) => {
-      if($scope.config.status) {
-        alertDialog.show('请先退出登录再访问此链接', '确定');
-        return; 
-      }
-      $scope.home.refInput = true;
-      $state.go('home.signup');
     }
   ])
   .controller('HomeSocialLoginController', ['$scope', '$state', '$http', 'configManager', 'alertDialog', '$window', '$location',

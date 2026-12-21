@@ -13,16 +13,9 @@ const emailPlugin = appRequire('plugins/email/index');
 const groupPlugin = appRequire('plugins/group/index');
 const push = appRequire('plugins/webgui/server/push');
 const macAccount = appRequire('plugins/macAccount/index');
-const ref = appRequire('plugins/webgui_ref/index');
 const axios = require('axios');
 const TwitterLogin = appRequire('plugins/webgui/server/twitterLogin');
 const redis = appRequire('init/redis').redis;
-
-const isTelegram = config.plugins.webgui_telegram && config.plugins.webgui_telegram.use;
-let telegram;
-if(isTelegram) {
-  telegram = appRequire('plugins/webgui_telegram/admin');
-}
 
 const formatMacAddress = mac => {
   return mac.replace(/-/g, '').replace(/:/g, '').toLowerCase();
@@ -171,7 +164,6 @@ const createUser = async (email, password, from = '') => {
   push.pushMessage('注册', {
     body: `${ from }用户[ ${ email.toString().toLowerCase() } ]注册成功`,
   });
-  isTelegram && telegram.push(`${ from }用户[ ${ email.toString().toLowerCase() } ]注册成功`);
   return {
     id: userId,
     type: 'normal',
@@ -213,7 +205,6 @@ exports.signup = async (req, res) => {
       group,
     });
     await setSessionUser(req, { user: userId, type });
-    if(req.body.ref) { ref.addRefUser(req.body.ref, userId); }
     if(userId === 1) {
       res.send(type);
       return;
@@ -259,7 +250,6 @@ exports.signup = async (req, res) => {
     push.pushMessage('注册', {
       body: `用户[ ${ req.body.email.toString().toLowerCase() } ]注册成功`,
     });
-    isTelegram && telegram.push(`用户[ ${ req.body.email.toString().toLowerCase() } ]注册成功`);
     res.send(type);
   } catch(err) {
     logger.error(`[${ req.body.email }] signup fail: ${ err }`);
@@ -666,12 +656,9 @@ exports.status = async (req, res) => {
     const crisp = (config.plugins.webgui_crisp && config.plugins.webgui_crisp.use) ? config.plugins.webgui_crisp.websiteId : '';
     const rawRec = accountSetting.recommendedMethod || accountSetting.defaultMethod;
     const recommendedMethod = ciphers.isAead2022(rawRec) ? rawRec : ciphers.DEFAULT_2022_METHOD;
-    let alipay;
     let paypal;
     let paypalMode;
-    let telegram;
     let giftcard;
-    let refCode;
     let email;
     let subscribe;
     let multiAccount;
@@ -690,17 +677,9 @@ exports.status = async (req, res) => {
         return await Promise.reject('user not exists');
       }
       email = userRow.email;
-      alipay = config.plugins.alipay && config.plugins.alipay.use;
       paypal = config.plugins.paypal && config.plugins.paypal.use;
       paypalMode = config.plugins.paypal && config.plugins.paypal.mode;
-      telegram = config.plugins.webgui_telegram && config.plugins.webgui_telegram.use;
       giftcard = config.plugins.giftcard && config.plugins.giftcard.use;
-      refCode = (await knex('webguiSetting').select().where({
-        key: 'webgui_ref',
-      }).then(success => {
-        if(!success.length) { return {}; }
-        return JSON.parse(success[0].value);
-      })).useRef;
       subscribe = accountSetting.subscribe;
       simple = accountSetting.simple;
       macAccount = accountSetting.macAccount;
@@ -754,12 +733,9 @@ exports.status = async (req, res) => {
       site,
       skin,
       language,
-      alipay,
       paypal,
       paypalMode,
-      telegram,
       giftcard,
-      refCode,
       subscribe,
       multiAccount,
       simple,
@@ -784,7 +760,6 @@ exports.status = async (req, res) => {
 };
 
 exports.sendCode = (req, res) => {
-  const refCode = req.body.refCode;
   req.checkBody('email', 'Invalid email').isEmail();
   req.getValidationResult().then(result => {
     if(result.isEmpty()) { return; }
@@ -796,12 +771,6 @@ exports.sendCode = (req, res) => {
     .then(success => JSON.parse(success[0].value))
     .then(success => {
       if(success.signUp.isEnable) { return; }
-      if(refCode) {
-        return ref.checkRefCodeForSignup(refCode).then(valid => {
-          if(valid) { return; }
-          return Promise.reject('invalid ref code');
-        });
-      }
       return Promise.reject('signup close');
     });
   }).then(() => {
@@ -944,16 +913,6 @@ exports.resetPassword = (req, res) => {
     });
   }).then(() => {
     res.send('success');
-  }).catch(err => {
-    logger.error(err);
-    res.status(403).end();
-  });
-};
-
-exports.visitRef = (req, res) => {
-  const code = req.params.refCode;
-  ref.visitRefCode(code).then(success => {
-    res.send({ valid: success });
   }).catch(err => {
     logger.error(err);
     res.status(403).end();

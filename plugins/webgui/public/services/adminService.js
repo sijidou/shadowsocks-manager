@@ -31,13 +31,10 @@ app.factory('adminApi', ['$http', '$q', 'moment', 'preload', '$timeout', 'config
       }).filter(f => f);
     }
     let url;
-    if(payType === '支付宝') { url = '/api/admin/alipay'; }
     if(payType === 'Paypal') { url = '/api/admin/paypal'; }
     if(payType === '充值码') { url = '/api/admin/giftcard'; }
-    if(payType === '邀请码') { url = '/api/admin/refOrder'; }
     const search = opt.search || '';
     const filter = opt.filter || '';
-    // const sort = opt.sort || 'alipay.createTime_desc';
     const page = opt.page || 1;
     const pageSize = opt.pageSize || 20;
     return $http.get(url, { params: opt }).then(success => success.data);
@@ -45,10 +42,8 @@ app.factory('adminApi', ['$http', '$q', 'moment', 'preload', '$timeout', 'config
 
   const getCsvOrder = (payType, opt = {}) => {
     let url;
-    if(payType === '支付宝') { url = '/api/admin/alipay/csv'; }
     if(payType === 'Paypal') { url = '/api/admin/paypal/csv'; }
     if(payType === '充值码') { url = '/api/admin/giftcard/csv'; }
-    if(payType === '邀请码') { url = '/api/admin/refOrder/csv'; }
     let downloadUrl = url + '?';
     for(const o in opt) {
       if(Array.isArray(opt[o])) {
@@ -149,16 +144,14 @@ app.factory('adminApi', ['$http', '$q', 'moment', 'preload', '$timeout', 'config
     indexInfoPromise = $q.all([
       $http.get('/api/admin/user/recentSignUp').then(success => success.data),
       $http.get('/api/admin/user/recentLogin').then(success => success.data),
-      $http.get('/api/admin/alipay/recentOrder').then(success => success.data),
       $http.get('/api/admin/paypal/recentOrder').then(success => success.data),
       $http.get('/api/admin/flow/top').then(success => success.data),
     ]).then(success => {
       return {
         signup: success[0],
         login: success[1],
-        order: success[2],
-        paypalOrder: success[3],
-        topFlow: success[4],
+        paypalOrder: success[2],
+        topFlow: success[3],
       };
     });
     return indexInfoPromise;
@@ -167,26 +160,18 @@ app.factory('adminApi', ['$http', '$q', 'moment', 'preload', '$timeout', 'config
   const getUserData = userId => {
     const promises = [
       $http.get('/api/admin/user/' + userId),
-      $http.get('/api/admin/alipay/' + userId),
       $http.get('/api/admin/paypal/' + userId),
-      $http.get('/api/admin/refOrder/' + userId),
       config.giftcard ? $http.get('/api/admin/giftcard/' + userId) : $q.resolve({ data: [] }),
       $http.get('/api/admin/server'),
       $http.get('/api/admin/account/mac', { params: { userId } }),
-      $http.get('/api/admin/ref/user/' + userId),
-      $http.get('/api/admin/ref/code/' + userId),
     ];
     return $q.all(promises).then(success => {
       return {
         user: success[0].data,
-        alipayOrders: success[1].data,
-        paypalOrders: success[2].data,
-        refOrders: success[3].data,
-        giftCardOrders: success[4].data,
-        server: success[5].data,
-        macAccount: success[6].data,
-        refUsers: success[7].data,
-        refCodes: success[8].data,
+        paypalOrders: success[1].data,
+        giftCardOrders: success[2].data,
+        server: success[3].data,
+        macAccount: success[4].data,
       };
     });
   };

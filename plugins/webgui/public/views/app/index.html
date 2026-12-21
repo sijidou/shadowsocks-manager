@@ -54,24 +54,8 @@
       </div>
     </md-list-item>
     <md-list-item ng-if="!account.id && isInit">
-      <div flex class="pay-elements" layout="column" layout-align="center center" ng-show="pay.status === 'choose'">
-        <div layout="row" class="pay-element" layout-align="space-between center" ng-repeat="order in orders" ng-show="order.alipay > 0" style="width: 300px;" ng-click="getQrcode(order.id)">
-          <div layout="column">
-            <span>{{ order.name }}</span>
-            <span style="color: #666;">{{ order.shortComment }}</span>
-          </div>
-          <div layout="column" style="font-size: 1.35em;">
-            ￥{{ order.alipay }}
-          </div>
-        </div>
-      </div>
-      <div flex class="pay-elements" ng-show="pay.status === 'pay'" layout="column" layout-align="center center">
-        <qr size="280" layout-margin text="pay.qrcode" image="true" style="margin-top: 35px;"></qr>
-        <div>请使用支付宝扫码付款</div>
-        <div>付款成功后将自动生效</div>
-        <div>
-          <md-button md-no-ink class="md-primary" ng-click="pay.status = 'choose'">返回</md-button>
-        </div>
+      <div flex layout="column" layout-align="center center" style="padding: 24px 0; color: #666;">
+        <div translate>目前该用户没有分配账号，请联系管理员处理</div>
       </div>
     </md-list-item>
   </md-list>

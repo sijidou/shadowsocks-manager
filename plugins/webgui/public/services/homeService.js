@@ -1,12 +1,11 @@
 const app = angular.module('app');
 
 app.factory('homeApi', ['$http', $http => {
-  const userSignup = (email, code, password, ref) => {
+  const userSignup = (email, code, password) => {
     return $http.post('/api/home/signup', {
       email,
       code,
       password,
-      ref,
     })
     .then(success => success.data)
     .catch(err => {
@@ -37,16 +36,14 @@ app.factory('homeApi', ['$http', $http => {
       }
     });
   };
-  const sendCode = (email, refCode) => {
+  const sendCode = email => {
     return $http.post('/api/home/code', {
       email,
-      refCode,
     }).then(success => {
       return 'success';
     }).catch(err => {
       if(err.status === 403) {
         let errData = '验证码发送错误';
-        if(err.data === 'invalid ref code') { errData = '发送错误，无效的邀请码'; }
         if(err.data === 'email in black list') { errData = '发送错误，请更换邮箱尝试'; }
         if(err.data === 'send email out of limit') { errData = '请求过于频繁，请稍后再试'; }
         if(err.data === 'signup close') { errData = '当前时段尚未开放注册'; }

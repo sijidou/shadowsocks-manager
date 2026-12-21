@@ -4,7 +4,6 @@ const logger = log4js.getLogger('giftcard');
 const { randomUUID: uuidv4 } = require('crypto');
 const account = appRequire('plugins/account/index');
 const orderPlugin = appRequire('plugins/webgui_order');
-const ref = appRequire('plugins/webgui_ref/time');
 const moment = require('moment');
 
 const dbTableName = require('./db/giftcard').tableName;
@@ -91,7 +90,6 @@ const processOrder = async (userId, accountId, password) => {
   });
   const orderInfo = await orderPlugin.getOneOrder(card.orderType);
   await account.setAccountLimit(userId, accountId, card.orderType);
-  await ref.payWithRef(userId, card.orderType);
   return { success: true, type: card.orderType, cardId: card.id };
 };
 

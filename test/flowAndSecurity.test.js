@@ -1026,3 +1026,117 @@ describe('AEAD-2022-only additions & one-way non-downgradable encryption policy'
     }
   });
 });
+
+describe('Removed plugins cleanup (telegram, alipay, webgui_ref)', () => {
+  it('removes legacy plugin directories and skips them cleanly in loadPlugins', async () => {
+    const repoRoot = path.resolve(__dirname, '..');
+    for (const removed of ['telegram', 'webgui_telegram', 'alipay', 'webgui_ref']) {
+      assert.equal(fs.existsSync(path.join(repoRoot, 'plugins', removed)), false, `plugins/${removed} should be removed`);
+    }
+
+    const loadPluginsPath = require.resolve('../init/loadPlugins');
+    const origPlugins = mockCfg.plugins;
+    const warnings = [];
+    const log4js = require('log4js');
+    const origGetLogger = log4js.getLogger;
+    try {
+      delete require.cache[loadPluginsPath];
+      mockCfg.plugins = {
+        alipay: { use: true },
+        telegram: { use: true },
+        webgui_telegram: { use: true },
+        webgui_ref: { use: true },
+      };
+      log4js.getLogger = () => ({
+        info: () => {},
+        warn: msg => warnings.push(String(msg)),
+        error: msg => warnings.push(String(msg)),
+        debug: () => {},
+      });
+      assert.doesNotThrow(() => require('../init/loadPlugins'));
+      await new Promise(r => setImmediate(r));
+      for (const removed of ['alipay', 'telegram', 'webgui_telegram', 'webgui_ref']) {
+        assert.ok(
+          warnings.some(w => w.includes(`[ ${removed} ]`)),
+          `Expected skip warning for removed plugin ${removed}, got: ${JSON.stringify(warnings)}`
+        );
+      }
+    } finally {
+      log4js.getLogger = origGetLogger;
+      mockCfg.plugins = origPlugins;
+      delete require.cache[loadPluginsPath];
+    }
+  });
+
+  it('loads remaining order, payment, and webgui server modules without missing-module errors', async () => {
+    const repoRoot = path.resolve(__dirname, '..');
+    const isolatedDb = path.join(tmpDir, 'cleanup-load.sqlite');
+    const childScript = `
+      process.env.SSMGR_MEMORY_REDIS = '1';
+      const assert = require('node:assert/strict');
+      const _ = require('lodash');
+      require('./init/utils');
+      const cfgPath = require.resolve('./services/config');
+      const cfg = {
+        type: 'm',
+        db: ${JSON.stringify(isolatedDb)},
+        redis: false,
+        shadowsocks: { address: '127.0.0.1:6001' },
+        manager: { address: '127.0.0.1:6002', password: 'test-manager-password' },
+        plugins: {
+          webgui: {},
+          email: { type: 'smtp', host: '127.0.0.1', port: 2525, username: 'u', password: 'p' },
+        },
+      };
+      require.cache[cfgPath] = {
+        id: cfgPath,
+        filename: cfgPath,
+        loaded: true,
+        exports: {
+          all: () => cfg,
+          get: p => _.get(cfg, p),
+          set: (p, v) => _.set(cfg, p, v),
+        },
+      };
+      const cronPath = require.resolve('./init/cron');
+      require.cache[cronPath] = {
+        id: cronPath,
+        filename: cronPath,
+        loaded: true,
+        exports: { minute: () => {}, second: () => {}, hour: () => {}, day: () => {}, loop: () => {} },
+      };
+      const modules = [
+        'plugins/giftcard/index',
+        'plugins/paypal/index',
+        'plugins/webgui_order/index',
+        'plugins/webgui/dependence',
+        'plugins/webgui/server/admin',
+        'plugins/webgui/server/adminUser',
+        'plugins/webgui/server/adminSetting',
+        'plugins/webgui/server/adminOrder',
+        'plugins/webgui/server/home',
+        'plugins/webgui/server/user',
+      ];
+      for (const mod of modules) {
+        appRequire(mod);
+      }
+      assert.equal(appRequire('plugins/webgui/dependence').includes('webgui_ref'), false);
+      assert.equal(typeof appRequire('plugins/email/index').checkCodeFromTelegram, 'undefined');
+      const { knex } = appRequire('init/knex');
+      knex.destroy().then(() => process.exit(0), err => { console.error(err); process.exit(1); });
+    `;
+    const result = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ['-e', childScript], {
+        cwd: repoRoot,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let output = '';
+      child.stdout.on('data', d => { output += d.toString(); });
+      child.stderr.on('data', d => { output += d.toString(); });
+      child.on('error', reject);
+      child.on('close', code => resolve({ code, output }));
+    });
+    assert.equal(result.code, 0, `Module load check failed:\n${result.output}`);
+  });
+});
+

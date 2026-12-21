@@ -13,11 +13,6 @@
                 </md-radio-group>
             </div>
             <div layout="column" layout-align="center center" ng-show="publicInfo.status === 'pay'">
-                <div ng-if="publicInfo.config.alipay && publicInfo.myPayType === 'alipay'" layout="column" layout-align="center center">
-                    <qr size="getQrCodeSize()" layout-margin text="qrCode()" image="true" ng-click="pay()"></qr>
-                    <div translate>支付宝扫码支付</div>
-                    <div translate>手机请点击二维码付款</div>
-                </div>
                 <div style="margin-top: 30px;" ng-if="publicInfo.config.paypal && publicInfo.myPayType === 'paypal'" layout="column" layout-align="center center">
                     <div translate>请点击下面按钮完成PayPal支付</div>
                     <div style="margin-top: 5px;" id="paypal-button-container"></div>
@@ -30,7 +25,7 @@
                         <div layout="row" layout-align="space-between center" style="min-width: 210px; max-width: 390px;">
                             <span flex="65" translate>{{ order.name }}</span>
                             <span flex="35" style="text-align:right; color: #888">
-                                <span>{{ publicInfo.myPayType === 'alipay' ? '￥' : '$' }}</span><span>{{ order[publicInfo.myPayType] }}</span>
+                                <span>$</span><span>{{ order[publicInfo.myPayType] }}</span>
                             </span>
                         </div>
                     </md-radio-button>

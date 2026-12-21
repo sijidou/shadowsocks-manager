@@ -42,10 +42,8 @@ exports.newOrder = async (req, res) => {
     data.comment = req.body.comment;
     data.type = req.body.type;
     data.cycle = req.body.cycle;
-    data.alipay = req.body.alipay;
     data.paypal = req.body.paypal;
     data.flow = req.body.flow;
-    data.refTime = req.body.refTime;
     data.server = req.body.server;
     data.autoRemove = req.body.autoRemove;
     data.autoRemoveDelay = req.body.autoRemoveDelay;
@@ -72,10 +70,8 @@ exports.editOrder = async (req, res) => {
     data.comment = req.body.comment;
     data.type = req.body.type;
     data.cycle = req.body.cycle;
-    data.alipay = req.body.alipay;
     data.paypal = req.body.paypal;
     data.flow = req.body.flow;
-    data.refTime = req.body.refTime;
     data.server = req.body.server;
     data.autoRemove = req.body.autoRemove;
     data.autoRemoveDelay = req.body.autoRemoveDelay;

@@ -4,12 +4,6 @@ const tableName = 'email';
 const createTable = async () => {
   const exist = await knex.schema.hasTable(tableName);
   if(exist) {
-    const hasTelegramId = await knex.schema.hasColumn(tableName, 'telegramId');
-    if(!hasTelegramId) {
-      await knex.schema.table(tableName, function(table) {
-        table.string('telegramId');
-      });
-    }
     return;
   }
   return knex.schema.createTable(tableName, function(table) {
@@ -20,7 +14,6 @@ const createTable = async () => {
     table.string('remark');
     table.string('ip');
     table.string('session');
-    table.string('telegramId');
     table.bigInteger('time');
   });
 };

@@ -3,7 +3,7 @@
         <md-card>
             <md-card-content>
                 <div style="margin-top: 30px; margin-bottom: 30px;" translate>目前该用户没有分配账号，请联系管理员处理</div>
-                <div ng-show="config.alipay || config.paypal || config.giftcard" ng-click="createOrder()" style="margin-bottom: 30px;">{{ '或' | translate }}
+                <div ng-show="config.paypal || config.giftcard" ng-click="createOrder()" style="margin-bottom: 30px;">{{ '或' | translate }}
                     <span><md-button class="md-primary">{{ '点击这里' | translate }}</md-button></span>
                 {{ '付款立即开通帐号' | translate }}</div>
             </md-card-content>
@@ -174,7 +174,7 @@
                 </div>
                 <md-button class="md-primary" ng-click="showChangePasswordDialog(a.id, a.password, a.method)" ng-if="!config.simple">{{ (a.needsUpgrade ? '修改密码' : '修改密码 / 加密方式') | translate }}</md-button>
                 <md-button class="md-primary md-raised" ng-click="showUpgradeEncryptionDialog(a)" ng-if="!config.simple && a.needsUpgrade">{{ '升级 AEAD-2022 加密' | translate }}</md-button>
-                <md-button class="md-primary" ng-show="config.alipay || config.paypal || config.giftcard" ng-if="a.type >= 2 && a.type <= 5" ng-click="createOrder(a)">{{ '续费' | translate }}</md-button>
+                <md-button class="md-primary" ng-show="config.paypal || config.giftcard" ng-if="a.type >= 2 && a.type <= 5" ng-click="createOrder(a)">{{ '续费' | translate }}</md-button>
                 <md-button class="md-primary" ng-click="showQrcodeDialog(a.serverInfo, a)" ng-show="isSS(a.serverInfo)" ng-if="!config.simple">{{ '账号二维码' | translate }}</md-button>
                 <md-button class="md-primary" ng-click="showWireGuard(a.serverInfo, a)" ng-show="isWG(a.serverInfo)" ng-if="!config.simple">{{ '账号二维码' | translate }}</md-button>
                 <md-button class="md-primary" ng-click="showQrcodeDialog(a.serverInfo, a)" ng-show="isTJ(a.serverInfo)" ng-if="!config.simple">{{ '账号二维码' | translate }}</md-button>

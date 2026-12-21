@@ -45,16 +45,6 @@ This plugin provide a webgui to control shadowsocks.
         # googleAnalytics: 'UA-xxxxxxxx-x'
         gcmSenderId: '456102641793'
         gcmAPIKey: 'AAAAGzzdqrE:XXXXXXXXXXXXXX'
-      # alipay:
-      #   use: true
-      #   appid: 2015012104922471
-      #   notifyUrl: 'http://yourwebsite.com/api/user/alipay/callback'
-      #   merchantPrivateKey: 'xxxxxxxxxxxx'
-      #   alipayPublicKey: 'xxxxxxxxxxx'
-      #   gatewayUrl: 'https://openapi.alipay.com/gateway.do'
-      # webgui_telegram:
-      #   use: true
-      #   token: '191374681:AAw6oaVPR4nnY7T4CtW78QX-Xy2Q5WD3wmZ'
       # paypal:
       #   use: true
       #   mode: 'live' # sandbox or live

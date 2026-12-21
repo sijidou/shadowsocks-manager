@@ -78,10 +78,6 @@ const addUser = async (options) => {
       await checkExist({email: options.email});
       Object.assign(insert, {email: options.email});
     }
-    if(options.telegram) {
-      await checkExist({telegram: options.telegram});
-      Object.assign(insert, {telegram: options.telegram});
-    }
     Object.assign(insert, {
       type: options.type,
       createTime: Date.now()
@@ -93,9 +89,6 @@ const addUser = async (options) => {
     }
     if(options.group) {
       Object.assign(insert, { group: options.group });
-    }
-    if(options.telegramId) {
-      Object.assign(insert, { telegram: options.telegramId });
     }
     const user = await knex('user').insert(insert);
     return user;
@@ -227,7 +220,7 @@ const getRecentLoginUsers = async (number, group) => {
 
 const getOneUser = async (id) => {
   const user = await knex('user').select([
-    'id', 'username', 'email', 'telegram', 'type', 'createTime', 'lastLogin', 'group', 'comment',
+    'id', 'username', 'email', 'type', 'createTime', 'lastLogin', 'group', 'comment',
   ]).where({
     type: 'normal',
     id,
@@ -240,7 +233,7 @@ const getOneUser = async (id) => {
 
 const getOneAdmin = async (id) => {
   const user = await knex('user').select([
-    'id', 'username', 'email', 'telegram', 'type', 'createTime', 'lastLogin', 'group', 'comment',
+    'id', 'username', 'email', 'type', 'createTime', 'lastLogin', 'group', 'comment',
   ]).where({
     type: 'admin',
     id,
@@ -279,12 +272,10 @@ const getUserAndPaging = async (opt = {}) => {
   .where('id', '>', 1)
   .whereIn('type', type);
 
-  const hasAlipay = !!config.plugins.alipay && !!config.plugins.alipay.use;
   const columns = [
     'user.id as id',
     'user.username as username',
     'user.email as email',
-    'user.telegram as telegram',
     'user.type as type',
     'user.comment as comment',
     'user.createTime as createTime',
@@ -296,23 +287,15 @@ const getUserAndPaging = async (opt = {}) => {
     'user.id',
     'user.username',
     'user.email',
-    'user.telegram',
     'user.type',
     'user.comment',
     'user.createTime',
     'user.lastLogin',
     'user.group',
   ];
-  if(hasAlipay) {
-    columns.push(knex.raw('MAX(alipay.orderId) as alipay'));
-  }
 
   let users = knex('user').select(columns)
   .leftJoin('account_plugin', 'user.id', 'account_plugin.userId');
-
-  if(hasAlipay) {
-    users.leftJoin('alipay', 'user.id', 'alipay.user');
-  }
 
   users = users
   .where('user.id', '>', 1)

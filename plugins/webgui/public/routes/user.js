@@ -37,16 +37,6 @@ app.config(['$stateProvider', $stateProvider => {
       controller: 'UserChangePasswordController',
       templateUrl: `${ cdn }/public/views/user/changePassword.html`,
     })
-    .state('user.telegram', {
-      url: '/telegram',
-      controller: 'UserTelegramController',
-      templateUrl: `${ cdn }/public/views/user/telegram.html`,
-    })
-    .state('user.ref', {
-      url: '/ref',
-      controller: 'UserRefController',
-      templateUrl: `${ cdn }/public/views/user/ref.html`,
-    })
     .state('user.order', {
       url: '/order',
       controller: 'UserOrderController',

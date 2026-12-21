@@ -4,17 +4,13 @@ const account = appRequire('plugins/account/index');
 const flow = appRequire('plugins/flowSaver/flow');
 const user = appRequire('plugins/user/index');
 const knex = appRequire('init/knex').knex;
-const alipay = appRequire('plugins/alipay/index');
 const paypal = appRequire('plugins/paypal/index');
 const email = appRequire('plugins/email/index');
 const config = appRequire('services/config').all();
-const isAlipayUse = config.plugins.alipay && config.plugins.alipay.use;
 const isPaypalUse = config.plugins.paypal && config.plugins.paypal.use;
 const axios = require('axios');
 const netUtils = appRequire('init/netUtils');
 const macAccount = appRequire('plugins/macAccount/index');
-const refOrder = appRequire('plugins/webgui_ref/order');
-const refUser = appRequire('plugins/webgui_ref/user');
 const flowPack = appRequire('plugins/webgui_order/flowPack');
 const accountFlow = appRequire('plugins/account/accountFlow');
 
@@ -277,22 +273,6 @@ exports.getRecentLoginUsers = (req, res) => {
   });
 };
 
-exports.getRecentOrders = (req, res) => {
-  if(!isAlipayUse) {
-    return res.send([]);
-  }
-  const group = req.adminInfo.id === 1 ? -1 : req.adminInfo.group;
-  alipay.orderListAndPaging({
-    pageSize: 5,
-    group,
-  }).then(success => {
-    return res.send(success.orders);
-  }).catch(err => {
-    console.log(err);
-    res.status(403).end();
-  });
-};
-
 exports.getPaypalRecentOrders = (req, res) => {
   if(!isPaypalUse) {
     return res.send([]);
@@ -415,37 +395,6 @@ exports.deleteUserAccount = async (req, res) => {
   }
 };
 
-exports.getUserOrders = async (req, res) => {
-  if(!isAlipayUse) {
-    return res.send([]);
-  }
-  try {
-    const userId = +req.params.userId;
-    if(!(await ensureAdminCanAccessUser(req, userId))) {
-      return res.status(403).end();
-    }
-    const success = await alipay.orderList({ userId });
-    res.send(success);
-  } catch(err) {
-    console.log(err);
-    res.status(403).end();
-  }
-};
-
-exports.getUserRefOrders = async (req, res) => {
-  try {
-    const userId = +req.params.userId;
-    if(!(await ensureAdminCanAccessUser(req, userId))) {
-      return res.status(403).end();
-    }
-    const success = await refOrder.getUserOrders(userId);
-    res.send(success);
-  } catch(err) {
-    console.log(err);
-    res.status(403).end();
-  }
-};
-
 exports.getPaypalUserOrders = async (req, res) => {
   if(!isPaypalUse) {
     return res.send([]);
@@ -461,89 +410,6 @@ exports.getPaypalUserOrders = async (req, res) => {
     console.log(err);
     res.status(403).end();
   }
-};
-
-exports.getOrders = (req, res) => {
-  if(!isAlipayUse) {
-    return res.send({
-      maxPage: 0,
-      page: 1,
-      pageSize: 0,
-      total: 0,
-      orders: [],
-    });
-  }
-  const options = {};
-  if(req.adminInfo.id === 1) {
-    options.group = +req.query.group;
-  } else {
-    options.group = req.adminInfo.group;
-  }
-  options.page = +req.query.page || 1;
-  options.pageSize = +req.query.pageSize || 20;
-  options.search = req.query.search || '';
-  options.sort = req.query.sort || 'alipay.createTime_desc';
-  options.start = req.query.start;
-  options.end = req.query.end;
-
-  options.filter = ( Array.isArray(req.query.filter) ? req.query.filter : [req.query.filter] ) || [];
-  alipay.orderListAndPaging(options)
-  .then(success => {
-    res.send(success);
-  }).catch(err => {
-    console.log(err);
-    res.status(403).end();
-  });
-};
-
-exports.getCsvOrders = async (req, res) => {
-  const options = {};
-  if(req.adminInfo.id === 1) {
-    options.group = +req.query.group;
-  } else {
-    options.group = req.adminInfo.group;
-  }
-  options.search = req.query.search || '';
-  options.sort = req.query.sort || 'alipay.createTime_desc';
-  options.start = req.query.start;
-  options.end = req.query.end;
-
-  options.filter = ( Array.isArray(req.query.filter) ? req.query.filter : [req.query.filter] ) || [];
-  alipay.getCsvOrder(options)
-  .then(success => {
-    res.setHeader('Content-disposition', 'attachment; filename=download.csv');
-    res.setHeader('Content-type', 'text/csv');
-    res.send(success.map(m => {
-      return `${ m.orderId }, ${ m.amount }, ${ m.username }`;
-    }).join('\r\n'));
-  }).catch(err => {
-    console.log(err);
-    res.status(403).end();
-  });
-};
-
-exports.getRefOrders = (req, res) => {
-  const options = {};
-  if(req.adminInfo.id === 1) {
-    options.group = +req.query.group;
-  } else {
-    options.group = req.adminInfo.group;
-  }
-  options.page = +req.query.page || 1;
-  options.pageSize = +req.query.pageSize || 20;
-  options.search = req.query.search || '';
-  options.sort = req.query.sort || 'webgui_ref_time.createTime_desc';
-  options.start = req.query.start;
-  options.end = req.query.end;
-
-  options.filter = req.query.filter || '';
-  refOrder.orderListAndPaging(options)
-  .then(success => {
-    res.send(success);
-  }).catch(err => {
-    console.log(err);
-    res.status(403).end();
-  });
 };
 
 exports.getPaypalOrders = (req, res) => {
@@ -788,90 +654,6 @@ exports.newPortForAddAccount = async (req, res) => {
       });
     }
     res.send({ port: newPort });
-  } catch(err) {
-    console.log(err);
-    res.status(403).end();
-  }
-};
-
-exports.getRefUserById = async (req, res) => {
-  try {
-    const userId = +req.params.userId;
-    if(!(await ensureAdminCanAccessUser(req, userId))) {
-      return res.status(403).end();
-    }
-    const success = await refUser.getRefUser(userId);
-    res.send(success);
-  } catch(err) {
-    console.log(err);
-    res.status(403).end();
-  }
-};
-
-exports.getRefCodeById = async (req, res) => {
-  try {
-    const userId = +req.params.userId;
-    if(!(await ensureAdminCanAccessUser(req, userId))) {
-      return res.status(403).end();
-    }
-    const success = await refUser.getRefCode(userId);
-    res.send(success);
-  } catch(err) {
-    console.log(err);
-    res.status(403).end();
-  }
-};
-
-exports.addRefCodeForUser = async (req, res) => {
-  try {
-    const userId = +req.params.userId;
-    if(!(await ensureAdminCanAccessUser(req, userId))) {
-      return res.status(403).end();
-    }
-    const number = req.body.number;
-    const max = req.body.max;
-    for(let i = 0; i < number; i++) {
-      await refUser.addRefCode(userId, max);
-    }
-    res.send('success');
-  } catch(err) {
-    console.log(err);
-    res.status(403).end();
-  }
-};
-
-exports.deleteRefCode = async (req, res) => {
-  try {
-    const code = req.params.code;
-    await refUser.deleteRefCode(code);
-    res.send('success');
-  } catch(err) {
-    console.log(err);
-    res.status(403).end();
-  }
-};
-
-exports.deleteRefUser = async (req, res) => {
-  try {
-    const sourceUserId = +req.params.sourceUserId;
-    const refUserId = +req.params.refUserId;
-    if(!(await ensureAdminCanAccessUser(req, sourceUserId))) {
-      return res.status(403).end();
-    }
-    await refUser.deleteRefUser(sourceUserId, refUserId);
-    res.send('success');
-  } catch(err) {
-    console.log(err);
-    res.status(403).end();
-  }
-};
-
-exports.alipayRefund = async (req, res) => {
-  try {
-    const orderId = req.body.orderId;
-    const amount = req.body.amount;
-    const result = await alipay.refund(orderId, amount);
-    res.send(result);
   } catch(err) {
     console.log(err);
     res.status(403).end();

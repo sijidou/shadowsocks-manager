@@ -223,14 +223,8 @@ app
     $scope.showNotice = notice => {
       markdownDialog.show(notice.title, notice.content);
     };
-    $scope.toTelegram = () => {
-      $state.go('user.telegram');
-    };
     $scope.toNotice = () => {
       $state.go('user.notice');
-    };
-    $scope.toRef = () => {
-      $state.go('user.ref');
     };
     $scope.toCrisp = () => {
       $crisp.push(['do', 'chat:open']);
@@ -564,12 +558,6 @@ app
     $scope.toPassword = () => {
       $state.go('user.changePassword');
     };
-    $scope.toTelegram = () => {
-      $state.go('user.telegram');
-    };
-    $scope.toRef = () => {
-      $state.go('user.ref');
-    };
     $scope.toMac = () => {
       $state.go('user.macAddress');
     };
@@ -598,40 +586,6 @@ app
       }).catch(err => {
         alertDialog.show('修改密码失败', '确定');
       });
-    };
-  }
-])
-.controller('UserTelegramController', ['$scope', '$http', '$interval',
-  ($scope, $http, $interval) => {
-    $scope.setTitle('绑定Telegram');
-    $scope.setMenuButton('arrow_back', 'user.settings');
-    $scope.isLoading = true;
-    $scope.code = {};
-    const getCode = () => {
-      $http.get('/api/user/telegram/code').then(success => {
-        $scope.code = success.data;
-        $scope.isLoading = false;
-      });
-    };
-    $scope.setInterval($interval(() => {
-      getCode();
-    }, 5 * 1000));
-    getCode();
-    $scope.unbind = () => {
-      $scope.isLoading = true;
-      $http.post('/api/user/telegram/unbind');
-    };
-  }
-])
-.controller('UserRefController', ['$scope', '$http', '$filter',
-  ($scope, $http, $filter) => {
-    $scope.setTitle('邀请码');
-    $scope.setMenuButton('arrow_back', 'user.settings');
-    $http.get('/api/user/ref/code').then(success => { $scope.code = success.data; });
-    $http.get('/api/user/ref/user').then(success => { $scope.user = success.data; });
-    $scope.getRefUrl = code => `${ $scope.config.site }/home/ref/${ code }`;
-    $scope.clipboardSuccess = event => {
-      $scope.toast($filter('translate')('邀请链接已复制到剪贴板'));
     };
   }
 ])

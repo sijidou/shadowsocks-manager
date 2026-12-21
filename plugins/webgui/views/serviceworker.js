@@ -1,4 +1,4 @@
-const ONLINE_CACHE_NAME = '2026-12-11-aead2022 <%= serviceWorkerTime %>';
+const ONLINE_CACHE_NAME = '2026-12-19-cleanup <%= serviceWorkerTime %>';
 const isSWOpen = <%- JSON.stringify(Boolean(serviceWorker)) %>;
 
 const emptyCacheUrl = [];
@@ -32,12 +32,9 @@ const onlineCacheUrl = [
   '/public/views/home/index.html',
   '/public/views/home/login.html',
   '/public/views/home/macLogin.html',
-  '/public/views/home/ref.html',
-  '/public/views/home/refInput.html',
   '/public/views/home/resetPassword.html',
   '/public/views/home/signup.html',
   '/public/views/home/social.html',
-  '/public/views/home/telegramLogin.html',
   '/public/views/home/twitter.html',
 
   '/public/views/user/account.html',
@@ -47,9 +44,7 @@ const onlineCacheUrl = [
   '/public/views/user/notice.html',
   '/public/views/user/order.html',
   '/public/views/user/qrcodeDialog.html',
-  '/public/views/user/ref.html',
   '/public/views/user/settings.html',
-  '/public/views/user/telegram.html',
   '/public/views/user/user.html',
 
   '/public/views/app/app.html',
@@ -91,14 +86,10 @@ const onlineCacheUrl = [
   '/public/views/admin/previewNotice.html',
   '/public/views/admin/recentLogin.html',
   '/public/views/admin/recentSignup.html',
-  '/public/views/admin/refCodeList.html',
-  '/public/views/admin/refSetting.html',
-  '/public/views/admin/refUserList.html',
   '/public/views/admin/server.html',
   '/public/views/admin/serverPage.html',
   '/public/views/admin/setExpireTime.html',
   '/public/views/admin/settings.html',
-  '/public/views/admin/telegramSetting.html',
   '/public/views/admin/topFlow.html',
   '/public/views/admin/unfinished.html',
   '/public/views/admin/user.html',
