@@ -1,5 +1,6 @@
 const knex = appRequire('init/knex').knex;
 const giftcard = appRequire('plugins/giftcard');
+const user = appRequire('plugins/user/index');
 const log4js = require('log4js');
 const logger = log4js.getLogger('webgui');
 
@@ -7,8 +8,8 @@ exports.addGiftCard = async (req, resp) => {
   const count = Number(req.body.count);
   const orderId = Number(req.body.orderId);
   const comment = req.body.comment;
-  if (Number.isNaN(count) || Number.isNaN(orderId) || count <= 0) {
-    resp.status(400).send('Bad parameters').end();
+  if (!Number.isInteger(count) || count < 1 || count > 1000 || !Number.isInteger(orderId) || orderId <= 0) {
+    resp.status(400).send('Invalid count or orderId');
     return;
   }
   try {
@@ -16,7 +17,7 @@ exports.addGiftCard = async (req, resp) => {
     resp.send({ batchNumber: batchNumber });
   } catch (err) {
     logger.error(`添加充值码失败：${err.toString()}`);
-    resp.status(500).send(err.toString()).end();
+    resp.status(500).send('Failed to generate gift cards');
   }
 };
 
@@ -85,6 +86,12 @@ exports.getOrders = async (req, res) => {
 exports.getUserOrders = async (req, res) => {
   try {
     const userId = +req.params.userId;
+    if (req.adminInfo && req.adminInfo.id !== 1) {
+      const targetUser = await user.getOne(userId);
+      if (!targetUser || targetUser.group !== req.adminInfo.group) {
+        return res.status(403).end();
+      }
+    }
     const details = await giftcard.getUserOrders(userId);
     res.send(details);
   } catch (err) {

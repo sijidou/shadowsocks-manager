@@ -140,19 +140,6 @@
                         <div class="ssmgr-ga-value">{{ analyticsSummary.last7Days.uv }} / {{ analyticsSummary.last7Days.pv }}</div>
                     </div>
                 </div>
-                <div ng-if="analyticsSummary.topPages && analyticsSummary.topPages.length" style="margin-top: 14px;">
-                    <div class="ssmgr-ga-subtitle" translate>今日热门页面</div>
-                    <md-list style="padding-top: 0;">
-                        <md-divider></md-divider>
-                        <md-list-item ng-repeat="page in analyticsSummary.topPages">
-                            <div flex layout="row" layout-align="space-between center">
-                                <div style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85em;" flex="70">{{ page.path }}</div>
-                                <div flex="30" style="text-align: right; color: #777; font-size: 0.82em;">{{ page.uv }} UV / {{ page.pv }} PV</div>
-                            </div>
-                            <md-divider></md-divider>
-                        </md-list-item>
-                    </md-list>
-                </div>
             </md-card-content>
         </md-card>
     </div>

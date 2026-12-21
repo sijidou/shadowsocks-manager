@@ -98,7 +98,16 @@ const createOrder = async (user, account, orderId) => {
   }
 };
 
-const executeOrder = async (order) => {
+const executeOrder = async (order, userId) => {
+  if (!order || typeof order.paymentID !== 'string' || typeof order.payerID !== 'string') {
+    return Promise.reject('invalid paypal order');
+  }
+  if (userId !== undefined) {
+    const owned = await knex('paypal').where({ paypalId: order.paymentID, user: userId }).first();
+    if (!owned) {
+      return Promise.reject('order not found');
+    }
+  }
   const orderInfo = await new Promise((resolve, reject) => {
     paypal.payment.get(order.paymentID, function (error, payment) {
       if (error) {
@@ -141,7 +150,10 @@ const checkOrder = async paypalId => {
       }
     });
   });
-  await knex('paypal').update({ status: orderInfo.state, paypalData: JSON.stringify(orderInfo) }).where({ paypalId });
+  await knex('paypal')
+    .update({ status: orderInfo.state, paypalData: JSON.stringify(orderInfo) })
+    .where({ paypalId })
+    .whereNotIn('status', ['finish', 'processing']);
   return;
 };
 
@@ -171,30 +183,38 @@ const sendSuccessMail = async userId => {
 cron.minute(async () => {
   if(!config.plugins.paypal || !config.plugins.paypal.use) { return; }
   const orders = await knex('paypal').select().whereNotBetween('expireTime', [0, Date.now()]);
-  const scanOrder = order => {
-    if(order.status !== 'approved' && order.status !== 'finish') {
+  const scanOrder = async order => {
+    if(order.status !== 'approved' && order.status !== 'finish' && order.status !== 'processing') {
       return checkOrder(order.paypalId);
     } else if(order.status === 'approved') {
+      const claimed = await knex('paypal')
+        .where({ orderId: order.orderId, status: 'approved' })
+        .update({ status: 'processing' });
+      if (!claimed) {
+        return;
+      }
       const accountId = order.account;
       const userId = order.user;
-      push.pushMessage('支付成功', {
-        body: `订单[ ${ order.orderId } ][ ${ order.amount } ]支付成功`,
-      });
-      return checkOrder(order.paypalId).then(() => {
-        return account.setAccountLimit(userId, accountId, order.orderType);
-      }).then(() => {
-        return knex('paypal').update({
+      try {
+        await checkOrder(order.paypalId);
+        await account.setAccountLimit(userId, accountId, order.orderType);
+        await knex('paypal').update({
           status: 'finish',
         }).where({
           orderId: order.orderId,
         });
-      }).then(() => {
+        push.pushMessage('支付成功', {
+          body: `订单[ ${ order.orderId } ][ ${ order.amount } ]支付成功`,
+        });
         logger.info(`订单支付成功: [${ order.orderId }][${ order.amount }][account: ${ accountId }]`);
         sendSuccessMail(userId);
-      }).catch(err => {
+      } catch (err) {
+        await knex('paypal')
+          .where({ orderId: order.orderId, status: 'processing' })
+          .update({ status: 'approved' });
         logger.error(`订单支付失败: [${ order.orderId }]`, err);
-      });
-    };
+      }
+    }
   };
   for(const order of orders) {
     await scanOrder(order);
@@ -291,6 +311,7 @@ const getUserFinishOrder = async userId => {
     'createTime',
   ]).where({
     user: userId,
+    status: 'finish',
   }).orderBy('createTime', 'DESC');
   orders = orders.map(order => {
     return {

@@ -7,7 +7,6 @@ const GA4_ID_REGEX = /^(G|GT)-[A-Z0-9]{4,20}$/i;
 const LEGACY_UA_REGEX = /^UA-\d+-\d+$/i;
 const PROPERTY_ID_REGEX = /^(?:properties\/)?(\d{4,20})$/i;
 const TOTAL_PATH_KEY = '__TOTAL__';
-const MAX_DAILY_PATHS = 40;
 const MAX_DAILY_VISITORS = 20000;
 const MAX_ACTIVE_VISITORS = 10000;
 const ACTIVE_WINDOW_MS = 30 * 60 * 1000;
@@ -25,8 +24,6 @@ const dailyState = {
   date: '',
   salt: crypto.randomBytes(16),
   totalVisitors: new Set(),
-  pathVisitors: new Map(),
-  knownPaths: new Set(),
   recentHits: new Map(),
 };
 
@@ -157,8 +154,6 @@ const rotateDailyState = dateStr => {
   dailyState.date = dateStr;
   dailyState.salt = crypto.randomBytes(16);
   dailyState.totalVisitors.clear();
-  dailyState.pathVisitors.clear();
-  dailyState.knownPaths.clear();
   dailyState.recentHits.clear();
 };
 
@@ -229,8 +224,6 @@ const resetRuntimeStateForTest = () => {
   dailyState.date = '';
   dailyState.salt = crypto.randomBytes(16);
   dailyState.totalVisitors.clear();
-  dailyState.pathVisitors.clear();
-  dailyState.knownPaths.clear();
   dailyState.recentHits.clear();
   lastPruneDate = '';
   warnedLegacyUa = false;
@@ -258,12 +251,7 @@ const recordVisit = async ({ knexInstance, ip, userAgent, path: rawPath, now = D
   activeVisitors.set(visitorHash, now);
   pruneActiveVisitors(now);
 
-  const bucketPath = (!dailyState.knownPaths.has(cleanPath) && dailyState.knownPaths.size >= MAX_DAILY_PATHS)
-    ? '/other'
-    : cleanPath;
-  dailyState.knownPaths.add(bucketPath);
-
-  const hitKey = `${visitorHash}:${bucketPath}`;
+  const hitKey = `${visitorHash}:${cleanPath}`;
   const prevHit = dailyState.recentHits.get(hitKey);
   if (prevHit && now - prevHit < DEDUP_WINDOW_MS) {
     return false;
@@ -286,22 +274,8 @@ const recordVisit = async ({ knexInstance, ip, userAgent, path: rawPath, now = D
     isTotalUnique = true;
   }
 
-  let pathSet = dailyState.pathVisitors.get(bucketPath);
-  if (!pathSet) {
-    pathSet = new Set();
-    dailyState.pathVisitors.set(bucketPath, pathSet);
-  }
-  let isPathUnique = false;
-  if (!pathSet.has(visitorHash)) {
-    if (pathSet.size < MAX_DAILY_VISITORS) {
-      pathSet.add(visitorHash);
-    }
-    isPathUnique = true;
-  }
-
   const dbTask = async () => {
     await incrementRow(knexInstance, dateStr, TOTAL_PATH_KEY, isTotalUnique);
-    await incrementRow(knexInstance, dateStr, bucketPath, isPathUnique);
     if (lastPruneDate !== dateStr) {
       lastPruneDate = dateStr;
       const expireBefore = moment(now).subtract(RETENTION_DAYS, 'days').format('YYYY-MM-DD');
@@ -326,36 +300,33 @@ const querySummary = async ({ knexInstance, webguiCfg = {}, baseSetting = {}, no
 
   const todayStr = moment(now).format('YYYY-MM-DD');
   const yesterdayStr = moment(now).subtract(1, 'days').format('YYYY-MM-DD');
-  const start7dStr = moment(now).subtract(6, 'days').format('YYYY-MM-DD');
+  const dateWindow = [];
+  for (let i = 0; i < 7; i++) {
+    dateWindow.push(moment(now).subtract(i, 'days').format('YYYY-MM-DD'));
+  }
 
   const rows = await knexInstance('webguiVisitDaily')
-    .select('date', 'path', 'pv', 'uv')
-    .where('date', '>=', start7dStr);
+    .select('date', 'pv', 'uv')
+    .where({ path: TOTAL_PATH_KEY })
+    .whereIn('date', dateWindow);
 
   const today = { pv: 0, uv: 0 };
   const yesterday = { pv: 0, uv: 0 };
   const last7Days = { pv: 0, uv: 0 };
-  const topPagesRaw = [];
 
   for (const row of rows) {
     const pv = Number(row.pv) || 0;
     const uv = Number(row.uv) || 0;
-    if (row.path === TOTAL_PATH_KEY) {
-      last7Days.pv += pv;
-      last7Days.uv += uv;
-      if (row.date === todayStr) {
-        today.pv = pv;
-        today.uv = uv;
-      } else if (row.date === yesterdayStr) {
-        yesterday.pv = pv;
-        yesterday.uv = uv;
-      }
-    } else if (row.date === todayStr) {
-      topPagesRaw.push({ path: row.path, pv, uv });
+    last7Days.pv += pv;
+    last7Days.uv += uv;
+    if (row.date === todayStr) {
+      today.pv = pv;
+      today.uv = uv;
+    } else if (row.date === yesterdayStr) {
+      yesterday.pv = pv;
+      yesterday.uv = uv;
     }
   }
-
-  topPagesRaw.sort((a, b) => (b.pv - a.pv) || (b.uv - a.uv) || a.path.localeCompare(b.path));
 
   return {
     enabled: true,
@@ -366,7 +337,6 @@ const querySummary = async ({ knexInstance, webguiCfg = {}, baseSetting = {}, no
     today,
     yesterday,
     last7Days,
-    topPages: topPagesRaw.slice(0, 5),
   };
 };
 

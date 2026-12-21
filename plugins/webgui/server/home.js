@@ -19,7 +19,7 @@ const TwitterLogin = appRequire('plugins/webgui/server/twitterLogin');
 const redis = appRequire('init/redis').redis;
 
 const formatMacAddress = mac => {
-  return mac.replace(/-/g, '').replace(/:/g, '').toLowerCase();
+  return String(mac || '').replace(/-/g, '').replace(/:/g, '').toLowerCase();
 };
 
 const getRandomPassword = passwordLength => {
@@ -94,7 +94,11 @@ const getNewPort = async () => {
   });
 };
 
-const createUser = async (email, password, from = '') => {
+const createUser = async (rawEmail, password, from = '') => {
+  const email = String(rawEmail || '').trim().toLowerCase();
+  if (!email || !email.includes('@')) {
+    return Promise.reject('invalid email');
+  }
   let type = 'normal';
   await knex('user').count('id AS count').then(success => {
     if(!success[0].count) {
@@ -105,6 +109,9 @@ const createUser = async (email, password, from = '') => {
   const webguiSetting = await knex('webguiSetting').select().where({
     key: 'account',
   }).then(success => JSON.parse(success[0].value));
+  if (type === 'normal' && (!webguiSetting.signUp || !webguiSetting.signUp.isEnable)) {
+    return Promise.reject('signup close');
+  }
   if(webguiSetting.defaultGroup) {
     try {
       await groupPlugin.getOneGroup(webguiSetting.defaultGroup);
@@ -163,7 +170,7 @@ const createUser = async (email, password, from = '') => {
   }
   logger.info(`[${ email }] signup success`);
   push.pushMessage('注册', {
-    body: `${ from }用户[ ${ email.toString().toLowerCase() } ]注册成功`,
+    body: `${ from }用户[ ${ email } ]注册成功`,
   });
   return {
     id: userId,
@@ -179,19 +186,22 @@ exports.signup = async (req, res) => {
     let type = 'normal';
     const validation = await req.getValidationResult();
     if(!validation.isEmpty()) { throw(validation.array()); }
-    const email = req.body.email.toString().toLowerCase();
+    const email = req.body.email.toString().trim().toLowerCase();
     const code = req.body.code;
-    await emailPlugin.checkCode(email, code);
     await knex('user').count('id AS count').then(success => {
       if(!success[0].count) {
         type = 'admin';
       }
     });
-    const password = req.body.password;
-    let group = 0;
     const webguiSetting = await knex('webguiSetting').select().where({
       key: 'account',
     }).then(success => JSON.parse(success[0].value));
+    if (type === 'normal' && (!webguiSetting.signUp || !webguiSetting.signUp.isEnable)) {
+      return Promise.reject('signup close');
+    }
+    await emailPlugin.checkCode(email, code);
+    const password = req.body.password;
+    let group = 0;
     if(webguiSetting.defaultGroup) {
       try {
         await groupPlugin.getOneGroup(webguiSetting.defaultGroup);
@@ -249,12 +259,12 @@ exports.signup = async (req, res) => {
     }
     logger.info(`[${ req.body.email }] signup success`);
     push.pushMessage('注册', {
-      body: `用户[ ${ req.body.email.toString().toLowerCase() } ]注册成功`,
+      body: `用户[ ${ email } ]注册成功`,
     });
     res.send(type);
   } catch(err) {
     logger.error(`[${ req.body.email }] signup fail: ${ err }`);
-    const errorData = ['user exists'];
+    const errorData = ['user exists', 'signup close'];
     if(errorData.indexOf(err) < 0) {
       return res.status(403).end();
     } else {
@@ -331,7 +341,7 @@ exports.googleLogin = async (req, res) => {
       },
     });
     if(userInfo.verified_email && userInfo.email) {
-      const email = userInfo.email;
+      const email = String(userInfo.email).trim().toLowerCase();
       const userRecord = await knex('user').where({ username: email }).then(s => s[0]);
       if(userRecord) {
         await setSessionUser(req, { user: userRecord.id, type: userRecord.type });
@@ -424,7 +434,7 @@ exports.facebookLogin = async (req, res) => {
       },
     });
     if(userInfo.email) {
-      const email = userInfo.email;
+      const email = String(userInfo.email).trim().toLowerCase();
       const userRecord = await knex('user').where({ username: email }).then(s => s[0]);
       if(userRecord) {
         await setSessionUser(req, { user: userRecord.id, type: userRecord.type });
@@ -487,7 +497,7 @@ exports.githubLogin = async (req, res) => {
     });
     const emailInfo = emails.filter(f => f.primary === true)[0];
     if(emailInfo && emailInfo.email && emailInfo.verified) {
-      const email = emailInfo.email;
+      const email = String(emailInfo.email).trim().toLowerCase();
       const userRecord = await knex('user').where({ username: email }).then(s => s[0]);
       if(userRecord) {
         await setSessionUser(req, { user: userRecord.id, type: userRecord.type });
@@ -509,7 +519,11 @@ exports.githubLogin = async (req, res) => {
 
 exports.getTwitterLoginUrl = async (req, res) => {
   try {
-    const { callbackUrl } = req.query;
+    const callbackUrl = typeof req.query.callbackUrl === 'string' ? req.query.callbackUrl.trim() : '';
+    const site = String((config.plugins.webgui && config.plugins.webgui.site) || '').replace(/\/+$/, '');
+    if (!callbackUrl || (site && callbackUrl !== site && !callbackUrl.startsWith(site + '/'))) {
+      return res.status(400).end();
+    }
     const time = callbackUrl.split('?time=')[1];
     const {
       twitter_login_consumer_key: consumerKey,
@@ -537,8 +551,12 @@ exports.getTwitterLoginUrl = async (req, res) => {
 
 exports.twitterLogin = async (req, res) => {
   try {
-    const { oauth_token, oauth_verifier, callbackUrl } = req.body;
+    const { oauth_token, oauth_verifier } = req.body;
+    const callbackUrl = typeof req.body.callbackUrl === 'string' ? req.body.callbackUrl.trim() : '';
     const time = callbackUrl.split('?time=')[1];
+    if (!callbackUrl || !time || !oauth_token || !oauth_verifier) {
+      return res.status(400).end();
+    }
     if(Math.abs(Date.now() - (+time)) >= 10 * 60 * 1000) {
       throw('invalid time');
     }
@@ -551,11 +569,19 @@ exports.twitterLogin = async (req, res) => {
       consumerSecret,
       callbackUrl,
     });
-    const tokenSecret = await redis.get(`TwitterLogin:${time}`);
+    const tokenKey = `TwitterLogin:${time}`;
+    const tokenSecret = await redis.get(tokenKey);
+    await redis.del(tokenKey);
+    if (!tokenSecret) {
+      throw('invalid token');
+    }
     const { userToken, userTokenSecret } = await tl.callback({ oauth_token, oauth_verifier }, tokenSecret);
     const userInfo = await tl.userInfo({ userToken, userTokenSecret });
 
-    const email = userInfo.email;
+    const email = String((userInfo && userInfo.email) || '').trim().toLowerCase();
+    if (!email) {
+      throw('email is required');
+    }
     const userRecord = await knex('user').where({ username: email }).then(s => s[0]);
     if(userRecord) {
       await setSessionUser(req, { user: userRecord.id, type: userRecord.type });
@@ -798,7 +824,7 @@ exports.sendCode = (req, res) => {
     res.send('success');
   }).catch(err => {
     logger.error(err);
-    const errorData = ['email in black list', 'send email out of limit', 'signup close', 'invalid ref code'];
+    const errorData = ['email in black list', 'send email out of limit', 'signup close'];
     if(errorData.indexOf(err) < 0) {
       return res.status(403).end();
     } else {

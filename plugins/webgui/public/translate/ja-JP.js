@@ -188,7 +188,6 @@ module.exports = {
   '今日访客 / 浏览': '本日 UV / PV',
   '昨日访客 / 浏览': '昨日 UV / PV',
   '近7日访客 / 浏览': '過去7日間 UV / PV',
-  '今日热门页面': '本日の人気ページ',
   'Google Analytics 4 衡量 ID': 'Google Analytics 4 測定 ID',
   'GA4 媒体资源 ID（可选，用于直达报表）': 'GA4 プロパティ ID（任意・レポート直リンク用）',
 };

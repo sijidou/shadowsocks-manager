@@ -62,7 +62,7 @@ exports.addNotice = async (req, res) => {
     const title = req.body.title;
     const content = req.body.content;
     const group = +req.body.group;
-    const groups = req.body.groups;
+    const groups = Array.isArray(req.body.groups) ? req.body.groups : [];
     const autopop = req.body.autopop;
     const [ id ] = await knex('notice').insert({
       title,
@@ -92,7 +92,7 @@ exports.editNotice = async (req, res) => {
     const title = req.body.title;
     const content = req.body.content;
     const group = +req.body.group;
-    const groups = req.body.groups;
+    const groups = Array.isArray(req.body.groups) ? req.body.groups : [];
     const autopop = req.body.autopop;
     await knex('notice').update({
       title,
@@ -103,7 +103,7 @@ exports.editNotice = async (req, res) => {
     }).where({
       id,
     });
-    if(group) {
+    if(group > 0) {
       const currentGroups = await knex('notice_group').where({
         noticeId: id,
       }).then(success => success.map(m => m.groupId));
@@ -123,6 +123,8 @@ exports.editNotice = async (req, res) => {
           });
         }
       }
+    } else {
+      await knex('notice_group').delete().where({ noticeId: id });
     }
     return res.send('success');
   } catch(err) {
@@ -131,14 +133,14 @@ exports.editNotice = async (req, res) => {
   }
 };
 
-exports.deleteNotice = (req, res) => {
-  const id = req.params.noticeId;
-  knex('notice').delete().where({
-    id,
-  }).then(success => {
+exports.deleteNotice = async (req, res) => {
+  try {
+    const id = req.params.noticeId;
+    await knex('notice_group').delete().where({ noticeId: id });
+    await knex('notice').delete().where({ id });
     return res.send('success');
-  }).catch(err => {
+  } catch (err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };

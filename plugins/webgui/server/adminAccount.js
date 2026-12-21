@@ -1,12 +1,17 @@
 const macAccount = appRequire('plugins/macAccount/index');
 const account = appRequire('plugins/account/index');
+const user = appRequire('plugins/user/index');
 const subscribe = appRequire('plugins/webgui/server/subscribe');
 
-const formatMacAddress = mac => mac.replace(/-/g, '').replace(/:/g, '').toLowerCase();
+const formatMacAddress = mac => String(mac || '').replace(/-/g, '').replace(/:/g, '').toLowerCase();
+const isMacAddress = mac => /^[0-9a-f]{12}$/.test(mac);
+
+const isSuperAdmin = req => req.adminInfo && req.adminInfo.id === 1;
 
 exports.getMacAccount = (req, res) => {
   const userId = +req.query.userId;
-  macAccount.getAccount(userId, -1).then(success => {
+  const group = isSuperAdmin(req) ? -1 : req.adminInfo.group;
+  macAccount.getAccount(userId, group).then(success => {
     res.send(success);
   }).catch(err => {
     console.log(err);
@@ -14,40 +19,79 @@ exports.getMacAccount = (req, res) => {
   });
 };
 
-exports.addMacAccount = (req, res) => {
-  const mac = formatMacAddress(req.params.macAddress);
-  const userId = req.body.userId;
-  const accountId = req.body.accountId;
-  const serverId = req.body.serverId;
-  macAccount.newAccount(mac, userId, serverId, accountId).then(() => {
+exports.addMacAccount = async (req, res) => {
+  try {
+    const mac = formatMacAddress(req.params.macAddress);
+    if (!isMacAddress(mac)) {
+      return res.status(403).end();
+    }
+    const userId = +req.body.userId;
+    const accountId = req.body.accountId ? +req.body.accountId : null;
+    const serverId = req.body.serverId ? +req.body.serverId : null;
+    if (!isSuperAdmin(req)) {
+      const targetUser = await user.getOne(userId);
+      if (!targetUser || targetUser.group !== req.adminInfo.group) {
+        return res.status(403).end();
+      }
+      if (accountId) {
+        const accs = await account.getAccount({ id: accountId, group: req.adminInfo.group });
+        if (!accs.length) {
+          return res.status(403).end();
+        }
+      }
+    }
+    await macAccount.newAccount(mac, userId, serverId, accountId);
     res.send('success');
-  }).catch(err => {
+  } catch (err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };
 
-exports.editMacAccount = (req, res) => {
-  const id = req.body.id;
-  const mac = formatMacAddress(req.body.macAddress);
-  const accountId = req.body.accountId;
-  const serverId = req.body.serverId;
-  macAccount.editAccount(id, mac, serverId, accountId).then(() => {
+exports.editMacAccount = async (req, res) => {
+  try {
+    const id = +req.body.id;
+    const mac = formatMacAddress(req.body.macAddress);
+    if (req.body.macAddress !== undefined && !isMacAddress(mac)) {
+      return res.status(403).end();
+    }
+    const accountId = req.body.accountId ? +req.body.accountId : null;
+    const serverId = req.body.serverId ? +req.body.serverId : null;
+    if (!isSuperAdmin(req)) {
+      const existing = await macAccount.getOneMacAccount(id);
+      if (!existing || existing.userGroup !== req.adminInfo.group) {
+        return res.status(403).end();
+      }
+      if (accountId) {
+        const accs = await account.getAccount({ id: accountId, group: req.adminInfo.group });
+        if (!accs.length) {
+          return res.status(403).end();
+        }
+      }
+    }
+    await macAccount.editAccount(id, mac, serverId, accountId);
     res.send('success');
-  }).catch(err => {
+  } catch (err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };
 
-exports.deleteMacAccount = (req, res) => {
-  const accountId = +req.query.id;
-  macAccount.deleteAccount(accountId).then(() => {
+exports.deleteMacAccount = async (req, res) => {
+  try {
+    const id = +req.query.id;
+    if (!isSuperAdmin(req)) {
+      const existing = await macAccount.getOneMacAccount(id);
+      if (!existing || existing.userGroup !== req.adminInfo.group) {
+        return res.status(403).end();
+      }
+    }
+    await macAccount.deleteAccount(id);
     res.send('success');
-  }).catch(err => {
+  } catch (err) {
     console.log(err);
     res.status(403).end();
-  });
+  }
 };
 
 exports.getMacAccountForUser = (req, res) => {

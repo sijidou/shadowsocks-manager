@@ -1,7 +1,7 @@
 const knex = appRequire('init/knex').knex;
 const log4js = require('log4js');
 const logger = log4js.getLogger('giftcard');
-const { randomUUID: uuidv4 } = require('crypto');
+const crypto = require('crypto');
 const account = appRequire('plugins/account/index');
 const orderPlugin = appRequire('plugins/webgui_order');
 const moment = require('moment');
@@ -35,7 +35,7 @@ const generateGiftCard = async (count, orderType, comment = '') => {
     ((await knex(dbTableName).max('batchNumber as mx'))[0].mx + 1);
   const cards = [];
   for (let i = 0; i < count; i++) {
-    const password = uuidv4().replace(/\-/g, '').substr(0, 18);
+    const password = crypto.randomBytes(10).toString('hex').slice(0, 18);
     cards.push({
       orderType,
       status: cardStatusEnum.available,
@@ -82,14 +82,31 @@ const processOrder = async (userId, accountId, password) => {
   if (card.status !== cardStatusEnum.available) {
     return { success: false, message: '无法使用这个充值码' };
   }
-  await knex(dbTableName).where({ id: card.id }).update({
-    user: userId,
-    account: accountId,
-    status: cardStatusEnum.used,
-    usedTime: Date.now()
-  });
-  const orderInfo = await orderPlugin.getOneOrder(card.orderType);
-  await account.setAccountLimit(userId, accountId, card.orderType);
+  const usedTime = Date.now();
+  const claimed = await knex(dbTableName)
+    .where({ id: card.id, status: cardStatusEnum.available })
+    .update({
+      user: userId,
+      account: accountId,
+      status: cardStatusEnum.used,
+      usedTime,
+    });
+  if (!claimed) {
+    return { success: false, message: '无法使用这个充值码' };
+  }
+  try {
+    await account.setAccountLimit(userId, accountId, card.orderType);
+  } catch (limitErr) {
+    await knex(dbTableName)
+      .where({ id: card.id, status: cardStatusEnum.used, usedTime })
+      .update({
+        user: null,
+        account: null,
+        status: cardStatusEnum.available,
+        usedTime: null,
+      });
+    throw limitErr;
+  }
   return { success: true, type: card.orderType, cardId: card.id };
 };
 
@@ -284,10 +301,11 @@ const getUserOrders = async userId => {
 const getUserFinishOrder = async userId => {
   let orders = await knex('giftcard').select([
     'password as orderId',
-    'createTime',
+    'usedTime as createTime',
   ]).where({
     user: userId,
-  }).orderBy('createTime', 'DESC');
+    status: cardStatusEnum.used,
+  }).orderBy('usedTime', 'DESC');
   orders = orders.map(order => {
     return {
       orderId: order.orderId,

@@ -48,6 +48,7 @@ const deleteGroup = async id => {
   if(id === 0) { return; }
   const users = await knex('user').where({ group: id });
   if(users.length > 0) { return Promise.reject('Can not delete group'); }
+  await knex('notice_group').delete().where({ groupId: id });
   await knex('group').delete().where({ id });
   return;
 };

@@ -57,13 +57,14 @@ exports.getServers = (req, res) => {
 exports.getOneServer = (req, res) => {
   const serverId = req.params.serverId;
   const noPort = req.query.noPort;
+  const isSuperAdmin = req.adminInfo && req.adminInfo.id === 1;
   let result = null;
   knex('server').select().where({
     id: +serverId,
   }).then(success => {
     if(success.length) {
       result = success[0];
-      if(noPort) { return; }
+      if(noPort || !isSuperAdmin) { return; }
       return manager.send({
         command: 'list',
       }, {
@@ -78,9 +79,11 @@ exports.getOneServer = (req, res) => {
     if(!result) {
       return res.status(404).end();
     }
-    if(success) { result.ports = success; }
-    if(!req.adminInfo || req.adminInfo.id !== 1) {
+    if(isSuperAdmin) {
+      if(success) { result.ports = success; }
+    } else {
       delete result.password;
+      result.ports = [];
     }
     res.send(result);
   }).catch(err => {

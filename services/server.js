@@ -53,7 +53,10 @@ const recordReplayCode = async (codeHex, time) => {
 };
 
 const executeCommand = message => {
-  logger.info(message);
+  const safeLogMsg = message && message.password
+    ? Object.assign({}, message, { password: '[REDACTED]' })
+    : message;
+  logger.info(safeLogMsg);
   if (message.command === 'add') {
     const targetPort = +message.port;
     const targetPassword = message.password;

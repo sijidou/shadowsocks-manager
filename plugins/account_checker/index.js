@@ -87,8 +87,9 @@ const isExpired = (server, account) => {
     const expireTime = data.create + data.limit * timePeriod;
     account.expireTime = expireTime;
     let nextCheckTime = data.create;
-    while(nextCheckTime <= Date.now()) {
-      nextCheckTime += timePeriod;
+    if (timePeriod > 0 && nextCheckTime <= Date.now()) {
+      const elapsed = Math.floor((Date.now() - nextCheckTime) / timePeriod) + 1;
+      nextCheckTime += elapsed * timePeriod;
     }
     if(expireTime <= Date.now() || data.create >= Date.now()) {
       if(account.active && account.autoRemove && expireTime + account.autoRemoveDelay < Date.now()) {
@@ -163,10 +164,9 @@ const isOverFlow = async (server, account) => {
     let startTime = data.create;
     if (account.type === 1) {
       startTime = Date.now() - 24 * 60 * 60 * 1000 * 365 * 3;
-    } else {
-      while(startTime + timePeriod <= Date.now()) {
-        startTime += timePeriod;
-      }
+    } else if (timePeriod > 0 && Date.now() >= startTime + timePeriod) {
+      const elapsed = Math.floor((Date.now() - startTime) / timePeriod);
+      startTime += elapsed * timePeriod;
     }
     const endTime = Date.now();
 
@@ -530,17 +530,13 @@ cron.minute(async () => {
               accounts = [...accounts, ...datas];
             } catch(err) { logger.error(err); }
             try {
-              datas = await knex('account_flow').select()
+              const clientName = (knex && knex.client && knex.client.config && knex.client.config.client) || '';
+              const randomSql = (clientName === 'mysql' || clientName === 'mysql2') ? 'RAND()' : 'RANDOM()';
+              const datas = await knex('account_flow').select()
               .whereNotIn('id', accounts.map(account => account.id))
-              .orderByRaw('rand()').limit(accounts.length < 30 ? 35 - accounts.length : 5);
+              .orderByRaw(randomSql).limit(accounts.length < 30 ? 35 - accounts.length : 5);
               accounts = [...accounts, ...datas];
-            } catch(err) { }
-            try {
-              datas = await knex('account_flow').select()
-              .whereNotIn('id', accounts.map(account => account.id))
-              .orderByRaw('random()').limit(accounts.length < 30 ? 35 - accounts.length : 5);
-              accounts = [...accounts, ...datas];
-            } catch(err) { }
+            } catch(err) { logger.error(err); }
             if(accounts.length) {
               logger.info(`Add [${ accounts.length }] elements to queue`);
               await redis.lpush('CheckAccount:Queue', accounts.map(m => `${ m.serverId }:${ m.accountId }`));
@@ -604,19 +600,14 @@ cron.minute(async () => {
         accounts = [...accounts, ...datas];
       } catch(err) { logger.error(err); }
       try {
-        datas = await knex('account_flow').select()
+        const clientName = (knex && knex.client && knex.client.config && knex.client.config.client) || '';
+        const randomSql = (clientName === 'mysql' || clientName === 'mysql2') ? 'RAND()' : 'RANDOM()';
+        const datas = await knex('account_flow').select()
         .whereNotIn('id', ids)
         .whereNotIn('id', accounts.map(account => account.id))
-        .orderByRaw('rand()').limit(accounts.length < 30 ? 35 - accounts.length : 5);
+        .orderByRaw(randomSql).limit(accounts.length < 30 ? 35 - accounts.length : 5);
         accounts = [...accounts, ...datas];
-      } catch(err) { }
-      try {
-        datas = await knex('account_flow').select()
-        .whereNotIn('id', ids)
-        .whereNotIn('id', accounts.map(account => account.id))
-        .orderByRaw('random()').limit(accounts.length < 30 ? 35 - accounts.length : 5);
-        accounts = [...accounts, ...datas];
-      } catch(err) { }
+      } catch(err) { logger.error(err); }
 
       try {
         if(accounts.length <= 120) {

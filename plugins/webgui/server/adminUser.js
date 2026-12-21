@@ -74,7 +74,7 @@ exports.addUser = (req, res) => {
   req.checkBody('type', 'Invalid type').isIn(['normal', 'admin']);
   req.getValidationResult().then(result => {
     if(result.isEmpty()) {
-      const email = req.body.email;
+      const email = req.body.email.toString().trim().toLowerCase();
       const password = req.body.password;
       const group = req.adminInfo.id === 1 ? 0 : req.adminInfo.group;
       const type = req.adminInfo.id === 1 ? req.body.type: 'normal' ;

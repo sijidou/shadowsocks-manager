@@ -187,10 +187,10 @@ app.get('/api/admin/setting/mail', isAdmin, isSuperAdmin, adminSetting.getMail);
 app.put('/api/admin/setting/mail', isAdmin, isSuperAdmin, adminSetting.modifyMail);
 
 app.get('/api/admin/giftcard', isAdmin, adminGiftCard.getOrders);
-app.get('/api/admin/giftcard/list', isAdmin, adminGiftCard.listBatch);
-app.get('/api/admin/giftcard/details/:batchNumber', isAdmin, adminGiftCard.getBatchDetails);
-app.post('/api/admin/giftcard/revoke', isAdmin, adminGiftCard.revokeBatch);
-app.post('/api/admin/giftcard/add', isAdmin, adminGiftCard.addGiftCard);
+app.get('/api/admin/giftcard/list', isAdmin, isSuperAdmin, adminGiftCard.listBatch);
+app.get('/api/admin/giftcard/details/:batchNumber', isAdmin, isSuperAdmin, adminGiftCard.getBatchDetails);
+app.post('/api/admin/giftcard/revoke', isAdmin, isSuperAdmin, adminGiftCard.revokeBatch);
+app.post('/api/admin/giftcard/add', isAdmin, isSuperAdmin, adminGiftCard.addGiftCard);
 app.post('/api/admin/giftcard/use', isAdmin, isSuperAdmin, adminGiftCard.useGiftCardForUser);
 app.get('/api/admin/giftcard/:userId', isAdmin, adminGiftCard.getUserOrders);
 

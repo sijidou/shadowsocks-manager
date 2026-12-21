@@ -343,7 +343,7 @@ const sendCode = async (to, subject = 'subject', text, options = {}) => {
       ip: options.ip,
       session: options.session,
     });
-    logger.info(`[${ to }] Send code: ${ code }`);
+    logger.info(`[${ to }] Verification code sent`);
     return code;
   } catch (err) {
     logger.error(`Send code fail: ${ err }`);
@@ -352,7 +352,7 @@ const sendCode = async (to, subject = 'subject', text, options = {}) => {
 };
 
 const checkCode = async (email, code) => {
-  logger.info(`[${ email }] Check code: ${ code }`);
+  logger.info(`[${ email }] Checking verification code`);
   const sendEmailTime = 10;
   try {
     const now = Date.now();

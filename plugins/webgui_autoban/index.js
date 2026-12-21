@@ -3,35 +3,34 @@ const moment = require('moment');
 const logger = log4js.getLogger('autoban');
 const knex = appRequire('init/knex').knex;
 const config = appRequire('services/config').all();
-const banConfig = config.plugins.webgui_autoban.data;
+const banConfig = (config.plugins.webgui_autoban && config.plugins.webgui_autoban.data) || [];
 
 const queue = [];
 
 const convertTimeString = str => {
-  if(!str.match) { return str; }
-  if(str.match(/^(\d{1,}.{0,1}\d{0,})[sS]$/)) {
-    return +str.match(/^(\d{1,}.{0,1}\d{0,})[sS]$/)[1] * 1000;
-  }
-  if(str.match(/^(\d{1,}.{0,1}\d{0,})[mM]$/)) {
-    return +str.match(/^(\d{1,}.{0,1}\d{0,})[mM]$/)[1] * 60 * 1000;
-  }
-  if(str.match(/^(\d{1,}.{0,1}\d{0,})[hH]$/)) {
-    return +str.match(/^(\d{1,}.{0,1}\d{0,})[hH]$/)[1] * 60 * 60 * 1000;
-  }
+  if (typeof str !== 'string') { return str; }
+  const secMatch = str.match(/^(\d+(?:\.\d+)?)[sS]$/);
+  if (secMatch) { return +secMatch[1] * 1000; }
+  const minMatch = str.match(/^(\d+(?:\.\d+)?)[mM]$/);
+  if (minMatch) { return +minMatch[1] * 60 * 1000; }
+  const hourMatch = str.match(/^(\d+(?:\.\d+)?)[hH]$/);
+  if (hourMatch) { return +hourMatch[1] * 60 * 60 * 1000; }
+  return undefined;
 };
 
 const convertFlowString = str => {
-  if(!str.match) { return str; }
-  if(str.match(/^(\d{1,}.{0,1}\d{0,})[kK]$/)) {
-    return +str.match(/^(\d{1,}.{0,1}\d{0,})[kK]$/)[1] * 1000;
-  }
-  if(str.match(/^(\d{1,}.{0,1}\d{0,})[mM]$/)) {
-    return +str.match(/^(\d{1,}.{0,1}\d{0,})[mM]$/)[1] * 1000 * 1000;
-  }
-  if(str.match(/^(\d{1,}.{0,1}\d{0,})[hH]$/)) {
-    return +str.match(/^(\d{1,}.{0,1}\d{0,})[gG]$/)[1] * 1000 * 1000 * 1000;
-  }
+  if (typeof str !== 'string') { return str; }
+  const kMatch = str.match(/^(\d+(?:\.\d+)?)[kK]$/);
+  if (kMatch) { return +kMatch[1] * 1000; }
+  const mMatch = str.match(/^(\d+(?:\.\d+)?)[mM]$/);
+  if (mMatch) { return +mMatch[1] * 1000 * 1000; }
+  const gMatch = str.match(/^(\d+(?:\.\d+)?)[gG]$/);
+  if (gMatch) { return +gMatch[1] * 1000 * 1000 * 1000; }
+  return undefined;
 };
+
+exports.convertTimeString = convertTimeString;
+exports.convertFlowString = convertFlowString;
 
 banConfig.forEach(f => {
   const accountIds = [];
@@ -218,12 +217,12 @@ const getFlowFromSplitTime = async (serverId, accountId, start, end) => {
   time.origin.forEach(f => {
     sum.push(getFlow('saveFlow', f[0], f[1]));
   });
-  const result = (await Promise.all(sum)).reduce((a, b) => a + b);
+  const result = (await Promise.all(sum)).reduce((a, b) => a + (Number(b) || 0), 0);
   return result;
 };
 
 const check = async opt => {
-  const start = Date.now();
+  if (!opt) { return 'not exists'; }
   const { serverId, accountId, time, flow, banTime } = opt;
   const accountFlowData = await knex('account_flow').where({
     serverId, accountId,
@@ -252,23 +251,33 @@ const check = async opt => {
   }
 };
 
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
 let position = 0;
 
-const promise = () => {
-  const speed = config.plugins.webgui_autoban.speed || 1000;
-  return check(queue[position]).then(success => {
-    position += 1;
-    if(queue.length <= position) { position = 0; }
-    if(success === 'not exists') {
-      return promise();
-    } else {
-      return new Promise((resolve, reject) => {
-        setTimeout(() => {
-          return promise(resolve, reject);
-        }, speed);
-      });
+const startAutoBan = async () => {
+  while (true) {
+    const speed = Math.max(config.plugins.webgui_autoban.speed || 1000, 1000);
+    if (!queue.length) {
+      await sleep(speed);
+      continue;
     }
-  });
+    try {
+      const result = await check(queue[position]);
+      position += 1;
+      const wrapped = queue.length <= position;
+      if (wrapped) { position = 0; }
+      if (result !== 'not exists' || wrapped) {
+        await sleep(speed);
+      }
+    } catch (err) {
+      logger.error(err);
+      position = (position + 1) % queue.length;
+      await sleep(speed);
+    }
+  }
 };
 
-promise();
+if (!global.__SSMGR_TEST_NO_AUTOSTART__) {
+  startAutoBan();
+}

@@ -80,13 +80,13 @@ exports.editOrder = async (req, res) => {
     data.changeOrderType = req.body.changeOrderType;
     data.active = req.body.active;
     await orderPlugin.editOrder(data);
-    const changeCurrentAccount = req.body.changeCurrentAccount;
+    const changeCurrentAccount = req.body.changeCurrentAccount || {};
     const update = {};
     if(changeCurrentAccount.flow) { update.flow = data.flow; }
     if(changeCurrentAccount.server) { update.server = data.server; }
     if(changeCurrentAccount.autoRemove) { update.autoRemove = data.autoRemove; }
     await groupPlugin.editMultiGroupForOrder(data.id, req.body.group || []);
-    accountPlugin.editMultiAccounts(data.id, update);
+    await accountPlugin.editMultiAccounts(data.id, update);
     res.send('success');
   } catch(err) {
     console.log(err);

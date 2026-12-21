@@ -8,31 +8,35 @@ const ciphers = appRequire('init/ciphers');
 const netUtils = appRequire('init/netUtils');
 const webguiTag = appRequire('plugins/webgui_tag');
 
-const formatMacAddress = mac => mac.replace(/-/g, '').replace(/:/g, '').toLowerCase();
+const formatMacAddress = mac => String(mac || '').replace(/-/g, '').replace(/:/g, '').toLowerCase();
 
-const loginLog = {};
+const MAX_LOGIN_LOG_IPS = 4096;
+const loginLog = new Map();
 const scanLoginLog = ip => {
-  for(const i in loginLog) {
-    if(Date.now() - loginLog[i].time >= 10 * 60 * 1000) {
-      delete loginLog[i];
+  const now = Date.now();
+  for (const [key, entry] of loginLog.entries()) {
+    if (now - entry.time >= 10 * 60 * 1000) {
+      loginLog.delete(key);
     }
   }
-  if(!loginLog[ip]) {
+  const entry = loginLog.get(ip);
+  if (!entry || entry.mac.length <= 10) {
     return false;
-  } else if (loginLog[ip].mac.length <= 10) {
-    return false;
-  } else {
-    return true;
   }
+  return true;
 };
 const loginFail = (mac, ip) => {
-  if(!loginLog[ip]) {
-    loginLog[ip] = { mac: [ mac ], time: Date.now() };
-  } else {
-    if(loginLog[ip].mac.indexOf(mac) < 0) {
-      loginLog[ip].mac.push(mac);
-      loginLog[ip].time = Date.now();
+  let entry = loginLog.get(ip);
+  if (!entry) {
+    if (loginLog.size >= MAX_LOGIN_LOG_IPS) {
+      const oldestKey = loginLog.keys().next().value;
+      loginLog.delete(oldestKey);
     }
+    entry = { mac: [ mac ], time: Date.now() };
+    loginLog.set(ip, entry);
+  } else if (entry.mac.indexOf(mac) < 0) {
+    entry.mac.push(mac);
+    entry.time = Date.now();
   }
 };
 
@@ -149,8 +153,9 @@ const getAccountForUser = async (mac, ip, opt) => {
     if(accountData.type === 4) { timePeriod = 1 * 86400 * 1000; }
     if(accountData.type === 5) { timePeriod = 3600 * 1000; }
     startTime = accountData.data.create;
-    while(startTime + timePeriod <= Date.now()) {
-      startTime += timePeriod;
+    if (timePeriod > 0 && Date.now() >= startTime + timePeriod) {
+      const elapsed = Math.floor((Date.now() - startTime) / timePeriod);
+      startTime += elapsed * timePeriod;
     }
     endTime = startTime + timePeriod;
     expire = accountData.data.create + accountData.data.limit * timePeriod;
@@ -402,9 +407,18 @@ const getMacAccountForSubscribe = async (mac, ip) => {
   return { server: visibleServers, account };
 };
 
+const getOneMacAccount = id => {
+  return knex('mac_account')
+    .leftJoin('user', 'mac_account.userId', 'user.id')
+    .select('mac_account.*', 'user.group as userGroup')
+    .where({ 'mac_account.id': id })
+    .first();
+};
+
 exports.editAccount = editAccount;
 exports.newAccount = newAccount;
 exports.getAccount = getAccount;
+exports.getOneMacAccount = getOneMacAccount;
 exports.deleteAccount = deleteAccount;
 exports.getAccountForUser = getAccountForUser;
 exports.getNoticeForUser = getNoticeForUser;

@@ -213,12 +213,12 @@ const editAccount = async (id, options) => {
   if(effectiveMethod && ciphers.isAead2022(effectiveMethod) && !ciphers.isValidAead2022Key(effectiveMethod, effectivePassword)) {
     return Promise.reject('invalid AEAD-2022 key');
   }
-  update.type = options.type;
-  update.orderId = options.orderId;
-  update.userId = options.userId;
-  update.autoRemove = options.autoRemove;
-  update.autoRemoveDelay = options.autoRemoveDelay;
-  update.multiServerFlow = options.multiServerFlow;
+  if (Object.prototype.hasOwnProperty.call(options, 'type')) { update.type = options.type; }
+  if (Object.prototype.hasOwnProperty.call(options, 'orderId')) { update.orderId = options.orderId; }
+  if (Object.prototype.hasOwnProperty.call(options, 'userId')) { update.userId = options.userId; }
+  if (Object.prototype.hasOwnProperty.call(options, 'autoRemove')) { update.autoRemove = options.autoRemove; }
+  if (Object.prototype.hasOwnProperty.call(options, 'autoRemoveDelay')) { update.autoRemoveDelay = options.autoRemoveDelay; }
+  if (Object.prototype.hasOwnProperty.call(options, 'multiServerFlow')) { update.multiServerFlow = options.multiServerFlow; }
   if(options.hasOwnProperty('server')) {
     update.server = options.server ? JSON.stringify(options.server) : null;
   }
@@ -274,33 +274,6 @@ const editAccountTime = async (id, timeString, check) => {
     '5': 3600 * 1000,
   };
   accountInfo.data.create += time;
-  while(time > 0 && accountInfo.data.create >= Date.now()) {
-    accountInfo.data.limit += 1;
-    accountInfo.data.create -= timePeriod[accountInfo.type];
-  }
-  await knex('account_plugin').update({
-    data: JSON.stringify(accountInfo.data)
-  }).where({ id });
-  await accountFlow.edit(id);
-};
-
-const editAccountTimeForRef = async (id, timeString, check) => {
-  const time = +timeString;
-  let accountInfo = await knex('account_plugin').where({ id }).then(s => s[0]);
-  if(accountInfo.type < 2 || accountInfo.type > 5) { return; }
-  accountInfo.data = JSON.parse(accountInfo.data);
-  const timePeriod = {
-    '2': 7 * 86400 * 1000,
-    '3': 30 * 86400 * 1000,
-    '4': 1 * 86400 * 1000,
-    '5': 3600 * 1000,
-  };
-  if(accountInfo.data.create + timePeriod[accountInfo.type] * accountInfo.data.limit <= Date.now()) {
-    accountInfo.data.limit = 1;
-    accountInfo.data.create = Date.now() + time - timePeriod[accountInfo.type];
-  } else {
-    accountInfo.data.create += time;
-  }
   while(time > 0 && accountInfo.data.create >= Date.now()) {
     accountInfo.data.limit += 1;
     accountInfo.data.create -= timePeriod[accountInfo.type];
@@ -889,29 +862,33 @@ const getBanAccount = async options => {
   return accountInfo[0];
 };
 
-const loginLog = {};
+const MAX_LOGIN_LOG_IPS = 4096;
+const loginLog = new Map();
 const scanLoginLog = ip => {
-  for(let i in loginLog) {
-    if(Date.now() - loginLog[i].time >= 10 * 60 * 1000) {
-      delete loginLog[i];
+  const now = Date.now();
+  for (const [key, entry] of loginLog.entries()) {
+    if (now - entry.time >= 10 * 60 * 1000) {
+      loginLog.delete(key);
     }
   }
-  if(!loginLog[ip]) {
+  const entry = loginLog.get(ip);
+  if (!entry || entry.mac.length <= 10) {
     return false;
-  } else if (loginLog[ip].mac.length <= 10) {
-    return false;
-  } else {
-    return true;
   }
+  return true;
 };
 const loginFail = (mac, ip) => {
-  if(!loginLog[ip]) {
-    loginLog[ip] = { mac: [ mac ], time: Date.now() };
-  } else {
-    if(loginLog[ip].mac.indexOf(mac) < 0) {
-      loginLog[ip].mac.push(mac);
-      loginLog[ip].time = Date.now();
+  let entry = loginLog.get(ip);
+  if (!entry) {
+    if (loginLog.size >= MAX_LOGIN_LOG_IPS) {
+      const oldestKey = loginLog.keys().next().value;
+      loginLog.delete(oldestKey);
     }
+    entry = { mac: [ mac ], time: Date.now() };
+    loginLog.set(ip, entry);
+  } else if (entry.mac.indexOf(mac) < 0) {
+    entry.mac.push(mac);
+    entry.time = Date.now();
   }
 };
 
@@ -1043,7 +1020,7 @@ const getAccountAndPaging = async (opt) => {
     }
   });
   if(filter.mac) {
-    const macAccounts = await macAccount.getAllAccount();
+    const macAccounts = await macAccount.getAllAccount(opt.group);
     account.splice(account.length, 0, ...macAccounts);
   }
   if(search) {
@@ -1109,7 +1086,6 @@ exports.getAccount = getAccount;
 exports.delAccount = delAccount;
 exports.editAccount = editAccount;
 exports.editAccountTime = editAccountTime;
-exports.editAccountTimeForRef = editAccountTimeForRef;
 
 exports.changePassword = changePassword;
 exports.changePort = changePort;

@@ -26,7 +26,7 @@ exports.addGroup = async (req, res) => {
     const comment = req.body.comment;
     const order = req.body.order ? JSON.stringify(req.body.order) : null;
     const multiAccount = !!req.body.multiAccount;
-    const notices = req.body.notices;
+    const notices = Array.isArray(req.body.notices) ? req.body.notices : [];
     const [ id ] = await group.addGroup(name, comment, order, multiAccount);
     const ids = await knex('notice').where({ group: 1 }).then(success => success.map(m => m.id));
     for(const noticeId of notices) {
@@ -51,7 +51,7 @@ exports.editGroup = async (req, res) => {
     const comment = req.body.comment;
     const order = req.body.order ? JSON.stringify(req.body.order) : null;
     const multiAccount = !!req.body.multiAccount;
-    const notices = req.body.notices;
+    const notices = Array.isArray(req.body.notices) ? req.body.notices : [];
     await group.editGroup(id, name, comment, order, multiAccount);
     const ids = await knex('notice').where({ group: 1 }).then(success => success.map(m => m.id));
     const currentIds = await knex('notice_group').where({
@@ -65,7 +65,7 @@ exports.editGroup = async (req, res) => {
         });
       }
     }
-    for(noticeId of currentIds) {
+    for(const noticeId of currentIds) {
       if(!notices.includes(noticeId)) {
         await knex('notice_group').delete().where({
           groupId: id,

@@ -49,12 +49,14 @@ exports.getAccount = async (req, res) => {
           '5': 3600000,
         };
         acc.data.expire = acc.data.create + acc.data.limit * time[acc.type];
+        const period = time[acc.type];
+        const now = Date.now();
         acc.data.from = acc.data.create;
-        acc.data.to = acc.data.create + time[acc.type];
-        while (acc.data.to <= Date.now()) {
-          acc.data.from = acc.data.to;
-          acc.data.to = acc.data.from + time[acc.type];
+        if (period > 0 && now >= acc.data.from + period) {
+          const elapsed = Math.floor((now - acc.data.from) / period);
+          acc.data.from += elapsed * period;
         }
+        acc.data.to = acc.data.from + period;
         acc.data.flowPack = await flowPack.getFlowPack(acc.id, acc.data.from, acc.data.to);
       }
       acc.server = acc.server ? JSON.parse(acc.server) : acc.server;
@@ -162,12 +164,14 @@ exports.getOneAccount = async (req, res) => {
         '5': 3600000,
       };
       accountInfo.data.expire = accountInfo.data.create + accountInfo.data.limit * time[accountInfo.type];
+      const period = time[accountInfo.type];
+      const now = Date.now();
       accountInfo.data.from = accountInfo.data.create;
-      accountInfo.data.to = accountInfo.data.create + time[accountInfo.type];
-      while (accountInfo.data.to <= Date.now()) {
-        accountInfo.data.from = accountInfo.data.to;
-        accountInfo.data.to = accountInfo.data.from + time[accountInfo.type];
+      if (period > 0 && now >= accountInfo.data.from + period) {
+        const elapsed = Math.floor((now - accountInfo.data.from) / period);
+        accountInfo.data.from += elapsed * period;
       }
+      accountInfo.data.to = accountInfo.data.from + period;
       accountInfo.server = accountInfo.server ? JSON.parse(accountInfo.server) : accountInfo.server;
       accountInfo.data.flowPack = await flowPack.getFlowPack(accountId, accountInfo.data.from, accountInfo.data.to);
     }
@@ -261,15 +265,14 @@ exports.getServerPortFlow = (req, res) => {
       '5': 3600000,
     };
     if (accountInfo.type >= 2 && accountInfo.type <= 5) {
-      const timeArray = [accountInfo.data.create, accountInfo.data.create + time[accountInfo.type]];
-      if (accountInfo.data.create <= Date.now()) {
-        let i = 0;
-        while (accountInfo.data.create + i * time[accountInfo.type] <= Date.now()) {
-          timeArray[0] = accountInfo.data.create + i * time[accountInfo.type];
-          timeArray[1] = accountInfo.data.create + (i + 1) * time[accountInfo.type];
-          i++;
-        }
+      const period = time[accountInfo.type];
+      const now = Date.now();
+      let from = accountInfo.data.create;
+      if (period > 0 && from <= now) {
+        const elapsed = Math.floor((now - from) / period);
+        from += elapsed * period;
       }
+      const timeArray = [from, from + period];
       return flow.getServerPortFlowWithScale(serverId, accountId, timeArray, accountInfo.multiServerFlow);
     } else if(accountInfo.type === 1) {
       return flow.getServerPortFlowWithScale(serverId, accountId, [Date.now() - 24 * 60 * 60 * 1000 * 365 * 3, Date.now()], accountInfo.multiServerFlow);
@@ -492,7 +495,10 @@ exports.createPaypalOrder = async (req, res) => {
 };
 
 exports.executePaypalOrder = (req, res) => {
-  paypal.executeOrder(req.body)
+  if (!req.body || typeof req.body.paymentID !== 'string' || typeof req.body.payerID !== 'string') {
+    return res.status(400).end();
+  }
+  paypal.executeOrder(req.body, req.session.user)
     .then(success => {
       res.send(success);
     })
@@ -502,7 +508,6 @@ exports.executePaypalOrder = (req, res) => {
 };
 
 exports.paypalCallback = (req, res) => {
-  console.log(req.body);
   return res.send('success');
 };
 
@@ -566,15 +571,15 @@ exports.payByGiftCard = async (req, res) => {
         orders = orders.filter(f => {
           return JSON.parse(groupSetting.order).indexOf(f.id) >= 0;
         });
-        if(orderInfo) {
-          orders = orders.filter(f => {
-            if(!f.baseId) { return true; }
-            if(f.baseId === orderInfo.id && !isExpired(accountInfo)) { return true; }
-            return false;
-          });
-        } else {
-          orders = orders.filter(f => !f.baseId);
-        }
+      }
+      if(orderInfo) {
+        orders = orders.filter(f => {
+          if(!f.baseId) { return true; }
+          if(f.baseId === orderInfo.id && !isExpired(accountInfo)) { return true; }
+          return false;
+        });
+      } else {
+        orders = orders.filter(f => !f.baseId);
       }
       let currentOrder = [];
       if(changeOrderTypeId && !isExpired(accountInfo)) {

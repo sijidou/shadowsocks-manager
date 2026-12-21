@@ -27,12 +27,14 @@ exports.getAccount = (req, res) => {
           '5': 3600000,
         };
         account.data.expire = account.data.create + account.data.limit * time[account.type];
+        const period = time[account.type];
+        const now = Date.now();
         account.data.from = account.data.create;
-        account.data.to = account.data.create + time[account.type];
-        while(account.data.to <= Date.now()) {
-          account.data.from = account.data.to;
-          account.data.to = account.data.from + time[account.type];
+        if (period > 0 && now >= account.data.from + period) {
+          const elapsed = Math.floor((now - account.data.from) / period);
+          account.data.from += elapsed * period;
         }
+        account.data.to = account.data.from + period;
       }
     });
     success.sort((a, b) => {
@@ -89,12 +91,14 @@ exports.getOneAccount = async (req, res) => {
         '5': 3600000,
       };
       accountInfo.data.expire = accountInfo.data.create + accountInfo.data.limit * time[accountInfo.type];
+      const period = time[accountInfo.type];
+      const now = Date.now();
       accountInfo.data.from = accountInfo.data.create;
-      accountInfo.data.to = accountInfo.data.create + time[accountInfo.type];
-      while(accountInfo.data.to <= Date.now()) {
-        accountInfo.data.from = accountInfo.data.to;
-        accountInfo.data.to = accountInfo.data.from + time[accountInfo.type];
+      if (period > 0 && now >= accountInfo.data.from + period) {
+        const elapsed = Math.floor((now - accountInfo.data.from) / period);
+        accountInfo.data.from += elapsed * period;
       }
+      accountInfo.data.to = accountInfo.data.from + period;
       accountInfo.data.flowPack = await flowPack.getFlowPack(accountId, accountInfo.data.from, accountInfo.data.to);
     }
     accountInfo.publicKey = '';

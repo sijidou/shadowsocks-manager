@@ -1472,8 +1472,11 @@ describe('Google Analytics 4 (GA4) refactor & admin quick visit overview', () =>
       assert.equal(summary.online30m, 2);
       assert.deepEqual(summary.today, { pv: 3, uv: 2 });
       assert.deepEqual(summary.last7Days, { pv: 3, uv: 2 });
-      assert.deepEqual(summary.topPages[0], { path: '/', pv: 2, uv: 2 });
-      assert.deepEqual(summary.topPages[1], { path: '/home/login', pv: 1, uv: 1 });
+      assert.equal(summary.topPages, undefined);
+
+      const storedRows = await testKnex('webguiVisitDaily').select('path');
+      assert.equal(storedRows.length, 1);
+      assert.equal(storedRows[0].path, '__TOTAL__');
     } finally {
       analytics.resetRuntimeStateForTest();
       await testKnex.destroy();
@@ -1481,11 +1484,18 @@ describe('Google Analytics 4 (GA4) refactor & admin quick visit overview', () =>
     }
   });
 
-  it('uses GA4 gtag.js in index.html and removes hardcoded UA-140334082-1 from route.js', () => {
+  it('uses GA4 gtag.js in index.html and removes hardcoded UA-140334082-1 and top pages', () => {
     const indexHtml = fs.readFileSync(path.join(rootDir, 'plugins/webgui/views/index.html'), 'utf8');
     assert.match(indexHtml, /https:\/\/www\.googletagmanager\.com\/gtag\/js\?id=/);
     assert.match(indexHtml, /send_page_view:\s*false/);
     assert.ok(!indexHtml.includes('google-analytics.com/analytics.js'));
+
+    const adminIndex = fs.readFileSync(path.join(rootDir, 'plugins/webgui/public/views/admin/index.html'), 'utf8');
+    assert.ok(!adminIndex.includes('topPages'));
+    assert.ok(!adminIndex.includes('今日热门页面'));
+
+    const readme = fs.readFileSync(path.join(rootDir, 'README.md'), 'utf8');
+    assert.ok(!readme.includes('今日热门页面'));
 
     const routeJs = fs.readFileSync(path.join(rootDir, 'plugins/webgui/server/route.js'), 'utf8');
     assert.ok(!routeJs.includes('UA-140334082-1'));
@@ -1493,8 +1503,117 @@ describe('Google Analytics 4 (GA4) refactor & admin quick visit overview', () =>
     assert.match(routeJs, /\/api\/admin\/analytics\/summary/);
 
     const sw = fs.readFileSync(path.join(rootDir, 'plugins/webgui/views/serviceworker.js'), 'utf8');
-    assert.match(sw, /2026-12-21-v1\.1-ga4/);
+    assert.match(sw, /2026-12-21-v1\.1-/);
     assert.match(sw, /event\.request\.method !== 'GET'/);
   });
 });
 
+describe('Full-codebase security & logic audit regressions', () => {
+  const rootDir = path.resolve(__dirname, '..');
+
+  it('parses autoban time and flow units accurately including gigabytes and decimals', () => {
+    const autoban = appRequire('plugins/webgui_autoban/index');
+    assert.equal(autoban.convertFlowString('10g'), 10 * 1000 * 1000 * 1000);
+    assert.equal(autoban.convertFlowString('1.5G'), 1.5 * 1000 * 1000 * 1000);
+    assert.equal(autoban.convertFlowString('2.5m'), 2.5 * 1000 * 1000);
+    assert.equal(autoban.convertFlowString('500k'), 500 * 1000);
+    assert.equal(autoban.convertFlowString('10h'), undefined);
+    assert.equal(autoban.convertTimeString('2h'), 2 * 60 * 60 * 1000);
+    assert.equal(autoban.convertTimeString('1.5m'), 1.5 * 60 * 1000);
+    assert.equal(autoban.convertTimeString('30s'), 30 * 1000);
+  });
+
+  it('enforces atomic single-redemption on giftcards and generates uniform 18-char hex codes', async () => {
+    await appRequire('plugins/giftcard/db/giftcard').createTable();
+    await appRequire('plugins/account/db/account').createTable();
+    const accountMod = appRequire('plugins/account/index');
+    const giftcard = appRequire('plugins/giftcard/index');
+
+    const batchNumber = await giftcard.generateGiftCard(2, 1, 'audit-test');
+    const rows = await knex('giftcard').where({ batchNumber }).select();
+    assert.equal(rows.length, 2);
+    for (const row of rows) {
+      assert.match(row.password, /^[0-9a-f]{18}$/);
+    }
+
+    const origSetAccountLimit = accountMod.setAccountLimit;
+    let creditCount = 0;
+    accountMod.setAccountLimit = async () => {
+      creditCount += 1;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    };
+    try {
+      const results = await Promise.all([
+        giftcard.processOrder(10, 100, rows[0].password),
+        giftcard.processOrder(11, 101, rows[0].password),
+      ]);
+      const successes = results.filter(r => r.success);
+      assert.equal(successes.length, 1);
+      assert.equal(creditCount, 1);
+    } finally {
+      accountMod.setAccountLimit = origSetAccountLimit;
+    }
+  });
+
+  it('preserves untouched columns on partial account.editAccount updates', async () => {
+    await appRequire('plugins/account/db/account').createTable();
+    const accountMod = appRequire('plugins/account/index');
+    const [accId] = await knex('account_plugin').insert({
+      type: 3,
+      orderId: 7,
+      userId: 1,
+      port: 52001,
+      password: ciphers.generateAead2022Key('2022-blake3-aes-128-gcm'),
+      method: '2022-blake3-aes-128-gcm',
+      data: JSON.stringify({ create: Date.now(), flow: 1000000, limit: 1 }),
+      status: 0,
+      autoRemove: 1,
+      autoRemoveDelay: 3600,
+      multiServerFlow: 1,
+    });
+    await accountMod.editAccount(accId, { userId: 2 });
+    const updated = await knex('account_plugin').where({ id: accId }).first();
+    assert.equal(updated.userId, 2);
+    assert.equal(updated.type, 3);
+    assert.equal(updated.orderId, 7);
+    assert.equal(updated.autoRemove, 1);
+    assert.equal(updated.autoRemoveDelay, 3600);
+    assert.equal(updated.multiServerFlow, 1);
+  });
+
+  it('keeps authorization, OAuth signup gating, secret redaction, and giftcard filter hardened', () => {
+    const routeJs = fs.readFileSync(path.join(rootDir, 'plugins/webgui/server/route.js'), 'utf8');
+    assert.match(routeJs, /\/api\/admin\/giftcard\/list',\s*isAdmin,\s*isSuperAdmin/);
+    assert.match(routeJs, /\/api\/admin\/giftcard\/details\/:batchNumber',\s*isAdmin,\s*isSuperAdmin/);
+    assert.match(routeJs, /\/api\/admin\/giftcard\/revoke',\s*isAdmin,\s*isSuperAdmin/);
+    assert.match(routeJs, /\/api\/admin\/giftcard\/add',\s*isAdmin,\s*isSuperAdmin/);
+
+    const accountJs = fs.readFileSync(path.join(rootDir, 'plugins/account/index.js'), 'utf8');
+    assert.match(accountJs, /macAccount\.getAllAccount\(opt\.group\)/);
+    assert.ok(!accountJs.includes('editAccountTimeForRef'));
+
+    const adminServerJs = fs.readFileSync(path.join(rootDir, 'plugins/webgui/server/adminServer.js'), 'utf8');
+    assert.match(adminServerJs, /if\(noPort \|\| !isSuperAdmin\)/);
+    assert.match(adminServerJs, /result\.ports = \[\]/);
+
+    const adminFlowJs = fs.readFileSync(path.join(rootDir, 'plugins/webgui/server/adminFlow.js'), 'utf8');
+    assert.match(adminFlowJs, /ensureAccountGroupAccess/);
+    assert.match(adminFlowJs, /MAX_TIME_ARRAY_LEN = 64/);
+
+    const homeJs = fs.readFileSync(path.join(rootDir, 'plugins/webgui/server/home.js'), 'utf8');
+    const signupChecks = homeJs.match(/signUp\.isEnable/g) || [];
+    assert.ok(signupChecks.length >= 3, 'Expected signUp.isEnable check in createUser, signup, and sendCode');
+    assert.match(homeJs, /await redis\.del\(tokenKey\)/);
+
+    const serverJs = fs.readFileSync(path.join(rootDir, 'services/server.js'), 'utf8');
+    assert.match(serverJs, /password:\s*'\[REDACTED\]'/);
+
+    const emailJs = fs.readFileSync(path.join(rootDir, 'plugins/email/index.js'), 'utf8');
+    assert.ok(!emailJs.includes('Send code: ${ code }'));
+    assert.ok(!emailJs.includes('Check code: ${ code }'));
+
+    const userJs = fs.readFileSync(path.join(rootDir, 'plugins/webgui/server/user.js'), 'utf8');
+    assert.ok(!userJs.includes('console.log(req.body)'));
+    assert.match(userJs, /paypal\.executeOrder\(req\.body, req\.session\.user\)/);
+  });
+});

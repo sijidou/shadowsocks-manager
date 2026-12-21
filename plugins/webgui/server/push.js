@@ -30,7 +30,21 @@ if(config.plugins.webgui.gcmAPIKey && config.plugins.webgui.gcmSenderId) {
     return;
   };
 
+  const isValidPushData = data => {
+    return Boolean(
+      data &&
+      typeof data.endpoint === 'string' &&
+      data.endpoint.startsWith('https://') &&
+      data.keys &&
+      typeof data.keys.auth === 'string' &&
+      typeof data.keys.p256dh === 'string'
+    );
+  };
+
   const insertPushList = async (userId, data) => {
+    if (!isValidPushData(data)) {
+      return Promise.reject('invalid push data');
+    }
     const push = await knex('push').select().where({
       endpoint: data.endpoint,
     }).then(success => success[0]);
@@ -52,15 +66,15 @@ if(config.plugins.webgui.gcmAPIKey && config.plugins.webgui.gcmSenderId) {
   };
 
   exports.client = (req, res) => {
-    const data = req.body.data;
-    if(!data || !data.endpoint) {
+    const data = req.body && req.body.data;
+    if(!data || typeof data.endpoint !== 'string' || !data.endpoint.startsWith('https://')) {
       return res.status(400).end();
     }
-    if(!req.session.type || req.session.type === 'normal') {
-      return knex('push').delete().where({ endpoint: data.endpoint })
-      .then(() => {
-        res.send('success');
-      });
+    if(req.session.type !== 'admin') {
+      return res.send('success');
+    }
+    if(!isValidPushData(data)) {
+      return res.status(400).end();
     }
     const userId = req.session.user;
     insertPushList(userId, data).then(success => {
