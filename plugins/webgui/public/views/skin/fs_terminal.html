@@ -1,0 +1,156 @@
+<div class="skin-term-page" layout-fill layout="column" layout-align="center center">
+  <md-button class="md-icon-button skin-term-lang" aria-label="language menu" ng-click="chooseLanguage()">
+    <md-icon class="material-icons">language</md-icon>
+  </md-button>
+
+  <div class="skin-term-window">
+    <div class="skin-term-titlebar">
+      <div class="skin-term-dots">
+        <span class="skin-term-dot skin-term-red"></span>
+        <span class="skin-term-dot skin-term-yellow"></span>
+        <span class="skin-term-dot skin-term-green"></span>
+      </div>
+      <div class="skin-term-host">ssmgr@gateway:~</div>
+      <div class="skin-term-ver">v{{ config.version }}</div>
+    </div>
+
+    <div class="skin-term-body">
+      <div class="skin-term-line"><span class="skin-term-prompt">$</span> systemctl status ssmgr</div>
+      <div class="skin-term-line"><span class="skin-term-ok">[OK]</span> {{ config.title }} (v{{ config.version }})</div>
+      <div class="skin-term-line"><span class="skin-term-ok">[OK]</span> SSM2 X25519 + AES-256-GCM control channel</div>
+      <div class="skin-term-line"><span class="skin-term-ok">[OK]</span> AEAD-2022 SIP022 cipher suite active</div>
+      <div class="skin-term-line skin-term-spacer"><span class="skin-term-prompt">$</span> ./access --select<span class="skin-term-cursor">_</span></div>
+
+      <div class="skin-term-actions" layout="row" layout-xs="column">
+        <a class="skin-term-btn skin-term-btn-login" flex href="/home/login">&gt; {{ '登录' | translate }}</a>
+        <a class="skin-term-btn skin-term-btn-signup" flex href="/home/signup">+ {{ '注册' | translate }}</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .skin-term-page {
+    position: relative;
+    min-height: 100vh;
+    padding: 24px 16px;
+    box-sizing: border-box;
+    background:
+      radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.08), transparent 48%),
+      #0a0e14;
+    color: #d1d5db;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  }
+  .skin-term-lang {
+    position: absolute !important;
+    top: 14px;
+    right: 14px;
+    color: #9ca3af !important;
+  }
+  .skin-term-lang md-icon {
+    color: #9ca3af !important;
+  }
+  .skin-term-window {
+    width: 100%;
+    max-width: 580px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #11161f;
+    border: 1px solid #263041;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  }
+  .skin-term-titlebar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: #18202c;
+    border-bottom: 1px solid #263041;
+    font-size: 0.78rem;
+  }
+  .skin-term-dots {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .skin-term-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+  .skin-term-red { background: #ef4444; }
+  .skin-term-yellow { background: #f59e0b; }
+  .skin-term-green { background: #10b981; }
+  .skin-term-host {
+    color: #94a3b8;
+    font-weight: 600;
+  }
+  .skin-term-ver {
+    color: #64748b;
+  }
+  .skin-term-body {
+    padding: 26px 24px 28px;
+    font-size: 0.9rem;
+    line-height: 1.75;
+  }
+  .skin-term-line {
+    word-break: break-word;
+  }
+  .skin-term-spacer {
+    margin-top: 14px;
+  }
+  .skin-term-prompt {
+    color: #38bdf8;
+    margin-right: 6px;
+  }
+  .skin-term-ok {
+    color: #34d399;
+    margin-right: 8px;
+    font-weight: 700;
+  }
+  .skin-term-cursor {
+    color: #34d399;
+    animation: skinTermBlink 1s step-end infinite;
+  }
+  @keyframes skinTermBlink {
+    0%, 50% { opacity: 1; }
+    51%, 100% { opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .skin-term-cursor {
+      animation: none;
+    }
+  }
+  .skin-term-actions {
+    margin-top: 24px;
+    gap: 12px;
+  }
+  .skin-term-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 42px;
+    border-radius: 6px;
+    text-decoration: none;
+    font-size: 0.9rem;
+    font-weight: 600;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+  .skin-term-btn-login {
+    background: rgba(16, 185, 129, 0.16);
+    border: 1px solid #10b981;
+    color: #34d399;
+  }
+  .skin-term-btn-login:hover {
+    background: rgba(16, 185, 129, 0.28);
+  }
+  .skin-term-btn-signup {
+    background: rgba(56, 189, 248, 0.1);
+    border: 1px solid #334155;
+    color: #e2e8f0;
+  }
+  .skin-term-btn-signup:hover {
+    border-color: #38bdf8;
+    color: #7dd3fc;
+  }
+</style>

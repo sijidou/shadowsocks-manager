@@ -1,9 +1,9 @@
-<div layout-fill layout="column" layout-align="space-between center" style="background-color: #FFFFFF;" ng-if="!config.fullscreenSkin">
+<div layout-fill layout="column" layout-align="space-between center" class="ssmgr-home-stage" ng-if="!config.fullscreenSkin">
     <div layout-fill
         ng-include="'/public/views/skin/' + config.skin + '.html'">
     </div>
 </div>
-<div hide-xs hide-sm style="position: absolute; left: 5px; bottom: 5px; color:#555; font-size:12px;">{{ config.version }}</div>
+<div hide-xs hide-sm class="ssmgr-version-tag" style="position: absolute; left: 5px; bottom: 5px; font-size:12px;">{{ config.version }}</div>
 <!-- <script type="text/javascript">
 window.$crisp=[];
 window.CRISP_RUNTIME_CONFIG = {

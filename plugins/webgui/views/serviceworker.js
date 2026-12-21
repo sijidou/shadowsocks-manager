@@ -1,4 +1,4 @@
-const ONLINE_CACHE_NAME = '2026-12-21-https-sub <%= serviceWorkerTime %>';
+const ONLINE_CACHE_NAME = '2026-12-21-v1.1-skins <%= serviceWorkerTime %>';
 const isSWOpen = <%- JSON.stringify(Boolean(serviceWorker)) %>;
 
 const emptyCacheUrl = [];
@@ -23,7 +23,12 @@ const onlineCacheUrl = [
   
   '/public/views/skin/bing.html',
   '/public/views/skin/default.html',
+  '/public/views/skin/fs_aurora.html',
   '/public/views/skin/fs_bing.html',
+  '/public/views/skin/fs_openwrt.html',
+  '/public/views/skin/fs_sample.html',
+  '/public/views/skin/fs_terminal.html',
+  '/public/views/skin/openwrt.html',
 
   '/public/views/home/facebook.html',
   '/public/views/home/github.html',

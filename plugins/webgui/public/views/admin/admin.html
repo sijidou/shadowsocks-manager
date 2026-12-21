@@ -26,7 +26,7 @@
                 </md-list>
             </div>
         </md-content>
-        <div style="position: absolute; left: 5px; bottom: 5px; color:#555; font-size:12px;">{{ config.version }}</div>
+        <div class="ssmgr-version-tag" style="position: absolute; left: 5px; bottom: 5px; font-size:12px;">{{ config.version }}</div>
     </md-sidenav>
     <div flex layout="column">
         <div>
@@ -58,8 +58,8 @@
         </div>
 
         <div flex layout="row">
-            <md-sidenav class="md-sidenav-left animate-show" md-component-id="innerLeft" md-is-locked-open="$mdMedia('gt-sm')" ng-show="!$mdMedia('gt-sm')" style="padding: 0px; background-color: #FAFAFA;" ng-style="sideNavWidth()" layout="column" layout-align="space-between stretch">
-                <md-content style="background-color: #FAFAFA; overflow-x: hidden;">
+            <md-sidenav class="md-sidenav-left animate-show ssmgr-inner-sidenav" md-component-id="innerLeft" md-is-locked-open="$mdMedia('gt-sm')" ng-show="!$mdMedia('gt-sm')" style="padding: 0px;" ng-style="sideNavWidth()" layout="column" layout-align="space-between stretch">
+                <md-content class="ssmgr-inner-sidenav-content" style="overflow-x: hidden;">
                     <div layout="column" layout-align="center start">
                         <md-list style="width: 100%;">
                             <md-list-item ng-repeat-start="menu in menus" ng-if="menu.name !== 'divider'" ng-click="menuClick($index)" ng-hide="menu.hide">
@@ -76,7 +76,7 @@
                         </md-list>
                     </div>
                 </md-content>
-                <div style="position: absolute; left: 5px; bottom: 5px; color:#555; font-size:12px;">{{ config.version }}</div>
+                <div class="ssmgr-version-tag" style="position: absolute; left: 5px; bottom: 5px; font-size:12px;">{{ config.version }}</div>
             </md-sidenav>
             <md-content flex layout="row">
                 <div scroll class="scroll-container" ui-view flex autoscroll="true"></div>

@@ -1,14 +1,105 @@
-<div layout-fill layout="column" layout-align="space-between center">
-    <div flex="75" layout="column" layout-align="center center" style="width: 100%;">
-        <img src="/favicon.png" style="margin: 5vw; width: 300px;">
+<div class="skin-default-wrap" layout-fill layout="column" layout-align="space-between center">
+    <div flex="75" layout="column" layout-align="center center" style="width: 100%; padding: 24px 16px; box-sizing: border-box;">
+        <div class="skin-default-logo">
+            <img src="/favicon.png" alt="{{ config.title }}">
+        </div>
+        <div class="skin-default-title" ng-if="config.title">{{ config.title }}</div>
     </div>
-    <div layout="row" layout-align="space-around center" style="width: 100%;">
+    <div layout="row" layout-align="space-around center" style="width: 100%; padding: 0 16px; box-sizing: border-box;">
         <div flex="30" flex-gt-sm="35" hide-xs hide-sm></div>
-        <div flex layout="row" layout-align="center center" style="background-color: rgba(250, 250, 250, 0.65);">
-            <div flex layout="row" layout-align="center center"><md-button style="width: 80%;" href="/home/login">{{ '登录' | translate }}</md-button></div>
-            <div flex layout="row" layout-align="center center"><md-button style="width: 80%;" href="/home/signup">{{ '注册' | translate }}</md-button></div>
+        <div class="skin-default-actions" flex layout="row" layout-align="center center">
+            <div flex layout="row" layout-align="center center">
+                <md-button class="skin-default-btn" href="/home/login">{{ '登录' | translate }}</md-button>
+            </div>
+            <div class="skin-default-divider"></div>
+            <div flex layout="row" layout-align="center center">
+                <md-button class="skin-default-btn skin-default-btn-secondary" href="/home/signup">{{ '注册' | translate }}</md-button>
+            </div>
         </div>
         <div flex="30" flex-gt-sm="35" hide-xs hide-sm></div>
     </div>
     <div flex="25" hide-xs hide-sm></div>
 </div>
+
+<style>
+  .skin-default-wrap {
+    min-height: 100%;
+    background:
+      radial-gradient(circle at 50% 0%, rgba(63, 81, 181, 0.08), transparent 55%),
+      linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+  .skin-default-logo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    border-radius: 24px;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(15, 23, 42, 0.06);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+  }
+  .skin-default-logo img {
+    width: 220px;
+    max-width: 56vw;
+    height: auto;
+    display: block;
+  }
+  .skin-default-title {
+    margin-top: 20px;
+    font-size: 1.35rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: #1e293b;
+    text-align: center;
+  }
+  .skin-default-actions {
+    max-width: 420px;
+    padding: 6px;
+    border-radius: 10px;
+    background-color: rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+    backdrop-filter: blur(8px);
+  }
+  .skin-default-divider {
+    width: 1px;
+    height: 22px;
+    background-color: rgba(15, 23, 42, 0.12);
+  }
+  .skin-default-btn {
+    width: 86%;
+    margin: 2px 0;
+    color: #1e293b !important;
+    font-weight: 500;
+  }
+  @media (prefers-color-scheme: dark) {
+    .skin-default-wrap {
+      background:
+        radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.1), transparent 52%),
+        linear-gradient(180deg, #0f1419 0%, #0b0f14 100%);
+    }
+    .skin-default-logo {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(240, 246, 252, 0.12);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    }
+    .skin-default-title {
+      color: #e6edf3;
+    }
+    .skin-default-actions {
+      background-color: rgba(22, 27, 34, 0.92);
+      border-color: rgba(240, 246, 252, 0.1);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
+    }
+    .skin-default-divider {
+      background-color: rgba(240, 246, 252, 0.14);
+    }
+    .skin-default-btn {
+      color: #e6edf3 !important;
+    }
+    .skin-default-btn:hover {
+      background-color: rgba(56, 189, 248, 0.12) !important;
+    }
+  }
+</style>

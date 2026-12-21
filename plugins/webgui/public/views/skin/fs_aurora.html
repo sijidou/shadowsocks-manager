@@ -1,0 +1,165 @@
+<div class="skin-aurora-page" layout-fill layout="column" layout-align="center center">
+  <div class="skin-aurora-orb skin-aurora-orb-1"></div>
+  <div class="skin-aurora-orb skin-aurora-orb-2"></div>
+  <div class="skin-aurora-orb skin-aurora-orb-3"></div>
+
+  <md-button class="md-icon-button skin-aurora-lang" aria-label="language menu" ng-click="chooseLanguage()">
+    <md-icon class="material-icons">language</md-icon>
+  </md-button>
+
+  <div class="skin-aurora-card">
+    <div class="skin-aurora-logo">
+      <img src="/favicon.png" alt="{{ config.title }}">
+    </div>
+    <div class="skin-aurora-title">{{ config.title }}</div>
+    <div class="skin-aurora-subtitle">AEAD-2022 · SSM2 · TLSv1.2+</div>
+    <div class="skin-aurora-actions" layout="row" layout-xs="column">
+      <a class="skin-aurora-btn skin-aurora-btn-primary" flex href="/home/login">{{ '登录' | translate }}</a>
+      <a class="skin-aurora-btn skin-aurora-btn-ghost" flex href="/home/signup">{{ '注册' | translate }}</a>
+    </div>
+    <div class="skin-aurora-version">v{{ config.version }}</div>
+  </div>
+</div>
+
+<style>
+  .skin-aurora-page {
+    position: relative;
+    min-height: 100vh;
+    overflow: hidden;
+    padding: 24px 16px;
+    box-sizing: border-box;
+    background: #070b14;
+    color: #f8fafc;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  .skin-aurora-orb {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(88px);
+    opacity: 0.55;
+    pointer-events: none;
+    animation: skinAuroraFloat 16s ease-in-out infinite alternate;
+  }
+  .skin-aurora-orb-1 {
+    width: 420px;
+    height: 420px;
+    top: -120px;
+    left: -80px;
+    background: radial-gradient(circle, #06b6d4 0%, transparent 70%);
+  }
+  .skin-aurora-orb-2 {
+    width: 460px;
+    height: 460px;
+    right: -120px;
+    bottom: -140px;
+    background: radial-gradient(circle, #6366f1 0%, transparent 70%);
+    animation-delay: -5s;
+  }
+  .skin-aurora-orb-3 {
+    width: 340px;
+    height: 340px;
+    bottom: 18%;
+    left: 22%;
+    background: radial-gradient(circle, #10b981 0%, transparent 72%);
+    opacity: 0.35;
+    animation-delay: -9s;
+  }
+  @keyframes skinAuroraFloat {
+    0% { transform: translate(0, 0) scale(1); }
+    100% { transform: translate(28px, -22px) scale(1.08); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .skin-aurora-orb {
+      animation: none;
+    }
+  }
+  .skin-aurora-lang {
+    position: absolute !important;
+    top: 14px;
+    right: 14px;
+    z-index: 2;
+    color: rgba(248, 250, 252, 0.8) !important;
+  }
+  .skin-aurora-lang md-icon {
+    color: rgba(248, 250, 252, 0.8) !important;
+  }
+  .skin-aurora-card {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 420px;
+    padding: 38px 30px 24px;
+    box-sizing: border-box;
+    text-align: center;
+    border-radius: 20px;
+    background: rgba(15, 23, 42, 0.62);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
+  .skin-aurora-logo {
+    width: 76px;
+    height: 76px;
+    margin: 0 auto 18px;
+    border-radius: 20px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .skin-aurora-logo img {
+    width: 50px;
+    height: 50px;
+    object-fit: contain;
+  }
+  .skin-aurora-title {
+    font-size: 1.65rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: #ffffff;
+    word-break: break-word;
+  }
+  .skin-aurora-subtitle {
+    margin-top: 8px;
+    font-size: 0.78rem;
+    letter-spacing: 0.12em;
+    color: rgba(226, 232, 240, 0.72);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  .skin-aurora-actions {
+    margin-top: 30px;
+    gap: 12px;
+  }
+  .skin-aurora-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 44px;
+    border-radius: 10px;
+    font-size: 0.94rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: opacity 0.15s ease, background-color 0.15s ease;
+  }
+  .skin-aurora-btn:hover {
+    opacity: 0.92;
+  }
+  .skin-aurora-btn-primary {
+    background: linear-gradient(135deg, #22d3ee 0%, #6366f1 100%);
+    color: #ffffff;
+    box-shadow: 0 8px 20px rgba(99, 102, 241, 0.35);
+  }
+  .skin-aurora-btn-ghost {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: #f8fafc;
+  }
+  .skin-aurora-version {
+    margin-top: 22px;
+    font-size: 0.72rem;
+    color: rgba(203, 213, 225, 0.55);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+</style>

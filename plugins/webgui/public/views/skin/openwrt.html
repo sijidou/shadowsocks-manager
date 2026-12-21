@@ -1,0 +1,209 @@
+<div class="skin-owrt-page" layout-fill layout="column" layout-align="center center">
+  <div class="skin-owrt-card">
+    <div class="skin-owrt-header">
+      <div class="skin-owrt-brand">
+        <div class="skin-owrt-icon">
+          <img src="/favicon.png" alt="{{ config.title }}">
+        </div>
+        <div>
+          <div class="skin-owrt-name">{{ config.title }}</div>
+          <div class="skin-owrt-sub">Shadowsocks-Manager · v{{ config.version }}</div>
+        </div>
+      </div>
+      <div class="skin-owrt-status">
+        <span class="skin-owrt-dot"></span>
+        <span>ONLINE</span>
+      </div>
+    </div>
+
+    <div class="skin-owrt-metrics">
+      <div class="skin-owrt-metric">
+        <div class="skin-owrt-label">Control Plane</div>
+        <div class="skin-owrt-value">SSM2 / X25519</div>
+      </div>
+      <div class="skin-owrt-metric">
+        <div class="skin-owrt-label">Cipher Suite</div>
+        <div class="skin-owrt-value">AEAD-2022</div>
+      </div>
+      <div class="skin-owrt-metric">
+        <div class="skin-owrt-label">Transport</div>
+        <div class="skin-owrt-value">TLSv1.2+</div>
+      </div>
+    </div>
+
+    <div class="skin-owrt-actions" layout="row" layout-xs="column">
+      <md-button class="md-raised md-primary skin-owrt-btn" flex href="/home/login">{{ '登录' | translate }}</md-button>
+      <md-button class="skin-owrt-btn skin-owrt-btn-outline" flex href="/home/signup">{{ '注册' | translate }}</md-button>
+    </div>
+  </div>
+</div>
+
+<style>
+  .skin-owrt-page {
+    min-height: 100%;
+    padding: 24px 16px;
+    box-sizing: border-box;
+    background: #f0f2f5;
+    color: #1f2937;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  .skin-owrt-card {
+    width: 100%;
+    max-width: 520px;
+    background: #ffffff;
+    border: 1px solid #d9dfe6;
+    border-radius: 6px;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
+    padding: 24px;
+    box-sizing: border-box;
+  }
+  .skin-owrt-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid #e5e7eb;
+  }
+  .skin-owrt-brand {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+  }
+  .skin-owrt-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 6px;
+    background: #f3f6fa;
+    border: 1px solid #e2e8f0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .skin-owrt-icon img {
+    width: 34px;
+    height: 34px;
+    object-fit: contain;
+  }
+  .skin-owrt-name {
+    font-size: 1.2rem;
+    font-weight: 600;
+    color: #111827;
+    word-break: break-word;
+  }
+  .skin-owrt-sub {
+    margin-top: 2px;
+    font-size: 0.78rem;
+    color: #6b7280;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  .skin-owrt-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.12);
+    color: #047857;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    flex-shrink: 0;
+  }
+  .skin-owrt-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10b981;
+  }
+  .skin-owrt-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin: 20px 0 22px;
+  }
+  .skin-owrt-metric {
+    padding: 10px 12px;
+    border-radius: 4px;
+    background: #f8fafc;
+    border: 1px solid #e5e7eb;
+  }
+  .skin-owrt-label {
+    font-size: 0.7rem;
+    color: #6b7280;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .skin-owrt-value {
+    margin-top: 4px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #111827;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  .skin-owrt-actions {
+    gap: 10px;
+  }
+  .skin-owrt-btn {
+    margin: 0 !important;
+    min-height: 40px;
+    line-height: 40px;
+    font-weight: 500;
+  }
+  .skin-owrt-btn-outline {
+    border: 1px solid #cbd5e1 !important;
+    color: #1f2937 !important;
+  }
+  @media (max-width: 599px) {
+    .skin-owrt-metrics {
+      grid-template-columns: 1fr;
+    }
+    .skin-owrt-header {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
+  @media (prefers-color-scheme: dark) {
+    .skin-owrt-page {
+      background: #0f1419;
+      color: #e6edf3;
+    }
+    .skin-owrt-card {
+      background: #161b22;
+      border-color: rgba(240, 246, 252, 0.1);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+    }
+    .skin-owrt-header {
+      border-bottom-color: rgba(240, 246, 252, 0.08);
+    }
+    .skin-owrt-icon {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(240, 246, 252, 0.1);
+    }
+    .skin-owrt-name,
+    .skin-owrt-value {
+      color: #e6edf3;
+    }
+    .skin-owrt-sub,
+    .skin-owrt-label {
+      color: #8b949e;
+    }
+    .skin-owrt-status {
+      background: rgba(52, 211, 153, 0.14);
+      color: #34d399;
+    }
+    .skin-owrt-dot {
+      background: #34d399;
+    }
+    .skin-owrt-metric {
+      background: #0d1117;
+      border-color: rgba(240, 246, 252, 0.08);
+    }
+    .skin-owrt-btn-outline {
+      border-color: rgba(240, 246, 252, 0.2) !important;
+      color: #e6edf3 !important;
+    }
+  }
+</style>

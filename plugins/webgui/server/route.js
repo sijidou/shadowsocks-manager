@@ -318,8 +318,8 @@ const colors = [
 const homePage = async (req, res) => {
   res.set({
     Link: [
-      '</libs/style.css>; rel=preload; as=style,',
       '</libs/angular-material.min.css>; rel=preload; as=style,',
+      '</libs/style.css>; rel=preload; as=style,',
       '</libs/lib.js>; rel=preload; as=script,',
       '</libs/bundle.js>; rel=preload; as=script',
     ].join(' ')

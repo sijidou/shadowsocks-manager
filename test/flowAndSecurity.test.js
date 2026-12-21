@@ -1284,3 +1284,74 @@ describe('plugins/email Mailgun v3 configuration & HTTP Basic Auth sender', () =
   });
 });
 
+describe('v1.1.0 release, automatic dark mode, skins, and README', () => {
+  const rootDir = path.resolve(__dirname, '..');
+  const expectedSkins = [
+    'default',
+    'openwrt',
+    'fs_openwrt',
+    'fs_aurora',
+    'fs_terminal',
+    'bing',
+    'fs_bing',
+    'fs_sample',
+    'fs_zelda',
+    'fs_dinosaur',
+  ];
+
+  it('sets package.json version to 1.1.0', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+    assert.equal(pkg.version, '1.1.0');
+  });
+
+  it('enables OpenWrt-style automatic system dark mode in themingProvider, MainController, index.html, and dark-mode.css', () => {
+    const theming = fs.readFileSync(path.join(rootDir, 'plugins/webgui/public/configs/themingProvider.js'), 'utf8');
+    assert.match(theming, /\.theme\('dark'\).*\.dark\(\)/);
+
+    const mainCtrl = fs.readFileSync(path.join(rootDir, 'plugins/webgui/public/controllers/main.js'), 'utf8');
+    assert.match(mainCtrl, /\$scope\.config\.skin = \$scope\.config\.skin \|\| 'default';/);
+    assert.match(mainCtrl, /prefers-color-scheme:\s*dark/);
+
+    const indexHtml = fs.readFileSync(path.join(rootDir, 'plugins/webgui/views/index.html'), 'utf8');
+    assert.match(indexHtml, /name="color-scheme" content="light dark"/);
+    assert.match(indexHtml, /md-theme="\{\{ activeTheme \}\}"/);
+    assert.ok(indexHtml.indexOf('/libs/angular-material.min.css') < indexHtml.indexOf('/libs/style.css'));
+
+    const darkCss = fs.readFileSync(path.join(rootDir, 'plugins/webgui/public/styles/dark-mode.css'), 'utf8');
+    assert.match(darkCss, /@media \(prefers-color-scheme: dark\)/);
+    assert.match(darkCss, /qr img,\s*qr canvas/);
+
+    const defaultSkin = fs.readFileSync(path.join(rootDir, 'plugins/webgui/public/views/skin/default.html'), 'utf8');
+    assert.match(defaultSkin, /@media \(prefers-color-scheme: dark\)/);
+  });
+
+  it('includes all documented built-in skins with login/signup links and caches new skins in serviceworker.js', () => {
+    const sw = fs.readFileSync(path.join(rootDir, 'plugins/webgui/views/serviceworker.js'), 'utf8');
+    assert.match(sw, /2026-12-21-v1\.1-skins/);
+
+    for (const skin of expectedSkins) {
+      const filePath = path.join(rootDir, `plugins/webgui/public/views/skin/${skin}.html`);
+      assert.ok(fs.existsSync(filePath), `Missing skin template: ${skin}.html`);
+      const content = fs.readFileSync(filePath, 'utf8');
+      if (skin !== 'fs_dinosaur') {
+        assert.match(content, /login/i, `Skin ${skin} missing login link/action`);
+        assert.match(content, /signup/i, `Skin ${skin} missing signup link/action`);
+      }
+    }
+
+    for (const cachedSkin of ['default', 'openwrt', 'fs_openwrt', 'fs_aurora', 'fs_terminal', 'fs_sample', 'bing', 'fs_bing']) {
+      assert.ok(sw.includes(`/public/views/skin/${cachedSkin}.html`), `serviceworker.js missing ${cachedSkin}.html`);
+    }
+  });
+
+  it('keeps README.md concise, documents all skins, and removes the omitted -m / --tcp-multipath note', () => {
+    const readme = fs.readFileSync(path.join(rootDir, 'README.md'), 'utf8');
+    assert.ok(!readme.includes('说明：关于省略'), 'README should not include removed -m/--tcp-multipath note');
+    assert.ok(!readme.includes('为何不再默认传入 -m'), 'README should not include removed -m explanation');
+    assert.match(readme, /v1\.1\.0/);
+    assert.match(readme, /prefers-color-scheme: dark/);
+    for (const skin of expectedSkins) {
+      assert.ok(readme.includes(`\`${skin}\``), `README missing skin documentation for ${skin}`);
+    }
+  });
+});

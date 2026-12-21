@@ -27,7 +27,9 @@ app.config(['$mdThemingProvider', $mdThemingProvider => {
     ];
     return colors.indexOf(color) >= 0;
   };
-  checkColor(config.themePrimary) && $mdThemingProvider.theme('default').primaryPalette(config.themePrimary);
-  checkColor(config.themeAccent) && $mdThemingProvider.theme('default').accentPalette(config.themeAccent);
+  const primary = checkColor(config.themePrimary) ? config.themePrimary : 'indigo';
+  const accent = checkColor(config.themeAccent) ? config.themeAccent : 'pink';
+  $mdThemingProvider.theme('default').primaryPalette(primary).accentPalette(accent);
+  $mdThemingProvider.theme('dark').primaryPalette(primary).accentPalette(accent).dark();
   $mdThemingProvider.alwaysWatchTheme(true);
 }]);

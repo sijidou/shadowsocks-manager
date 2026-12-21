@@ -13,8 +13,29 @@ app.controller('MainController', ['$scope', '$localStorage', '$location', '$http
     };
     $scope.config = window.ssmgrConfig;
     $scope.config.title = window.title;
-    $scope.config.skin = 'default';
+    $scope.config.skin = $scope.config.skin || 'default';
     $scope.config.fullscreenSkin = false;
+    const darkMediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    const applyColorScheme = isDark => {
+      $scope.isDarkMode = !!isDark;
+      $scope.activeTheme = isDark ? 'dark' : 'default';
+      document.documentElement.classList.toggle('ssmgr-dark', !!isDark);
+      const themeMeta = document.querySelector('meta[name="theme-color"]:not([media])');
+      if (themeMeta) {
+        themeMeta.setAttribute('content', isDark ? '#161b22' : ($scope.config.browserColor || '#3F51B5'));
+      }
+    };
+    applyColorScheme(darkMediaQuery ? darkMediaQuery.matches : false);
+    if (darkMediaQuery) {
+      const onSchemeChange = event => {
+        $scope.$applyAsync(() => applyColorScheme(event.matches));
+      };
+      if (typeof darkMediaQuery.addEventListener === 'function') {
+        darkMediaQuery.addEventListener('change', onSchemeChange);
+      } else if (typeof darkMediaQuery.addListener === 'function') {
+        darkMediaQuery.addListener(onSchemeChange);
+      }
+    }
     // $scope.config.url = $location.protocol() + '://' + $location.host();
     // if($location.protocol() === 'https' && $location.port() !== 443) {
     //   $scope.config.url += (':' + $location.port());
@@ -48,7 +69,8 @@ app.controller('MainController', ['$scope', '$localStorage', '$location', '$http
       location.href = $localStorage.home.url || '/home/index';
     }
     const setFs = () => {
-      if($scope.config.skin.substr(0, 3) === 'fs_' && $state.current.name === 'home.index') {
+      const skin = String($scope.config.skin || 'default');
+      if(skin.substr(0, 3) === 'fs_' && $state.current.name === 'home.index') {
         $scope.config.fullscreenSkin = true;
       } else {
         $scope.config.fullscreenSkin = false;
