@@ -72,8 +72,32 @@ app.factory('subscribeDialog', [ '$mdDialog', '$http', 'configManager', ($mdDial
         { id: 'tun', label: 'TUN 全局模式 (推荐)' },
         { id: 'mixed', label: 'Mixed 本地代理端口 (2080)' },
       ];
+      const toHttpsOrigin = raw => {
+        const trimmed = String(raw || '').trim().replace(/\/+$/, '');
+        if (!trimmed) { return ''; }
+        let candidate = trimmed;
+        if (candidate.startsWith('//')) {
+          candidate = `https:${candidate}`;
+        } else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(candidate)) {
+          candidate = `https://${candidate.replace(/^\/+/, '')}`;
+        }
+        try {
+          const u = new URL(candidate);
+          if (u.protocol === 'http:' && (u.port === '' || u.port === '80')) {
+            u.port = '';
+          }
+          u.protocol = 'https:';
+          if (u.port === '443') {
+            u.port = '';
+          }
+          const basePath = u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, '');
+          return `${u.origin}${basePath}`;
+        } catch {
+          return candidate.replace(/^http:\/\//i, 'https://').replace(/\/+$/, '');
+        }
+      };
       const currentConfig = configManager.getConfig();
-      const baseOrigin = (currentConfig.site || window.location.origin || '').replace(/\/+$/, '');
+      const baseOrigin = toHttpsOrigin(currentConfig.site || window.location.origin || '');
       const updateLinks = () => {
         const info = $scope.publicInfo;
         if(!info.token) {

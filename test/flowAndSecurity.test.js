@@ -1027,10 +1027,11 @@ describe('AEAD-2022-only additions & one-way non-downgradable encryption policy'
   });
 });
 
-describe('Removed plugins cleanup (telegram, alipay, webgui_ref)', () => {
+describe('Removed plugins cleanup (telegram, alipay, webgui_ref, freeAccount)', () => {
   it('removes legacy plugin directories and skips them cleanly in loadPlugins', async () => {
     const repoRoot = path.resolve(__dirname, '..');
-    for (const removed of ['telegram', 'webgui_telegram', 'alipay', 'webgui_ref']) {
+    const removedPlugins = ['telegram', 'webgui_telegram', 'alipay', 'webgui_ref', 'freeAccount', 'webgui_free_account'];
+    for (const removed of removedPlugins) {
       assert.equal(fs.existsSync(path.join(repoRoot, 'plugins', removed)), false, `plugins/${removed} should be removed`);
     }
 
@@ -1046,6 +1047,8 @@ describe('Removed plugins cleanup (telegram, alipay, webgui_ref)', () => {
         telegram: { use: true },
         webgui_telegram: { use: true },
         webgui_ref: { use: true },
+        freeAccount: { use: true },
+        webgui_free_account: { use: true },
       };
       log4js.getLogger = () => ({
         info: () => {},
@@ -1055,7 +1058,7 @@ describe('Removed plugins cleanup (telegram, alipay, webgui_ref)', () => {
       });
       assert.doesNotThrow(() => require('../init/loadPlugins'));
       await new Promise(r => setImmediate(r));
-      for (const removed of ['alipay', 'telegram', 'webgui_telegram', 'webgui_ref']) {
+      for (const removed of removedPlugins) {
         assert.ok(
           warnings.some(w => w.includes(`[ ${removed} ]`)),
           `Expected skip warning for removed plugin ${removed}, got: ${JSON.stringify(warnings)}`
@@ -1137,6 +1140,147 @@ describe('Removed plugins cleanup (telegram, alipay, webgui_ref)', () => {
       child.on('close', code => resolve({ code, output }));
     });
     assert.equal(result.code, 0, `Module load check failed:\n${result.output}`);
+  });
+});
+
+describe('init/runShadowsocks buildSpawnSpec', () => {
+  it('omits -m and --tcp-multipath for plain rust mode, preserves explicit rust:method, and keeps libev fallback', () => {
+    const { buildSpawnSpec } = appRequire('init/runShadowsocks');
+
+    const rustDefault = buildSpawnSpec('rust', { address: '127.0.0.1:6001' });
+    assert.equal(rustDefault.type, 'rust');
+    assert.equal(rustDefault.command, 'ssmanager');
+    assert.deepEqual(rustDefault.args, [
+      '-U',
+      '-s', '::',
+      '--tcp-no-delay',
+      '--tcp-fast-open',
+      '-n', '51200',
+      '--manager-addr', '127.0.0.1:6001',
+    ]);
+    assert.equal(rustDefault.args.includes('-m'), false);
+    assert.equal(rustDefault.args.includes('--tcp-multipath'), false);
+
+    const rustExplicit = buildSpawnSpec('rust:aes-256-gcm', { address: '127.0.0.1:6001' });
+    assert.equal(rustExplicit.command, 'ssmanager');
+    assert.equal(rustExplicit.args.includes('--tcp-multipath'), false);
+    assert.deepEqual(rustExplicit.args.slice(0, 2), ['-m', 'aes-256-gcm']);
+
+    const libevSpec = buildSpawnSpec('libev', { address: '127.0.0.1:6001' });
+    assert.equal(libevSpec.type, 'libev');
+    assert.equal(libevSpec.command, 'ss-manager');
+    assert.deepEqual(libevSpec.args.slice(0, 3), ['-v', '-m', 'aes-256-gcm']);
+  });
+});
+
+describe('plugins/email Mailgun v3 configuration & HTTP Basic Auth sender', () => {
+  it('resolves US/EU/AU regions, legacy baseUrl formats, and RFC 5322 From headers', () => {
+    const { resolveMailgunConfig, formatFromAddress } = emailPlugin;
+
+    const us = resolveMailgunConfig({ domain: 'mg.example.com', apiKey: 'key-us-test' });
+    assert.equal(us.messagesUrl, 'https://api.mailgun.net/v3/mg.example.com/messages');
+    assert.equal(us.from, 'noreply@mg.example.com');
+
+    const eu = resolveMailgunConfig({ domain: 'mg.eu.example.com', apiKey: 'key-eu-test', region: 'eu', name: 'SSMgr' });
+    assert.equal(eu.messagesUrl, 'https://api.eu.mailgun.net/v3/mg.eu.example.com/messages');
+    assert.equal(eu.from, '"SSMgr" <noreply@mg.eu.example.com>');
+
+    const au = resolveMailgunConfig({ domain: 'mg.au.example.com', apiKey: 'key-au-test', region: 'au' });
+    assert.equal(au.messagesUrl, 'https://api.au.mailgun.net/v3/mg.au.example.com/messages');
+
+    const legacy = resolveMailgunConfig({
+      baseUrl: 'https://api.mailgun.net/v3/sandbox123.mailgun.org/',
+      apiKey: 'key-legacy',
+    });
+    assert.equal(legacy.domain, 'sandbox123.mailgun.org');
+    assert.equal(legacy.messagesUrl, 'https://api.mailgun.net/v3/sandbox123.mailgun.org/messages');
+
+    const splitLegacy = resolveMailgunConfig({
+      baseUrl: 'https://api.eu.mailgun.net',
+      domain: 'mg.eu.example.com',
+      apiKey: 'key-split',
+    });
+    assert.equal(splitLegacy.messagesUrl, 'https://api.eu.mailgun.net/v3/mg.eu.example.com/messages');
+
+    assert.equal(formatFromAddress({ email: 'noreply@mg.example.com' }), 'noreply@mg.example.com');
+    assert.equal(formatFromAddress({ email: 'noreply@mg.example.com', name: 'SSMGR' }), '"SSMGR" <noreply@mg.example.com>');
+  });
+
+  it('sends multipart POST with Basic Auth header (no key in URL) and sanitizes 401 errors', async () => {
+    const http = require('node:http');
+    let lastReq = null;
+    let respondStatus = 200;
+    let respondBody = JSON.stringify({ id: '<msg@mg.example.com>', message: 'Queued. Thank you.' });
+
+    const server = http.createServer((req, res) => {
+      const chunks = [];
+      req.on('data', c => chunks.push(c));
+      req.on('end', () => {
+        lastReq = {
+          method: req.method,
+          url: req.url,
+          auth: req.headers.authorization,
+          contentType: req.headers['content-type'],
+          body: Buffer.concat(chunks).toString('utf8'),
+        };
+        res.writeHead(respondStatus, { 'Content-Type': 'application/json' });
+        res.end(respondBody);
+      });
+    });
+
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    const secretKey = 'sending-secret-key-xyz987';
+    try {
+      const mgTransporter = emailPlugin.createMailgunTransporter({
+        baseUrl: `http://127.0.0.1:${port}`,
+        domain: 'mg.example.com',
+        apiKey: secretKey,
+        email: 'noreply@mg.example.com',
+        name: 'SSMgr Test',
+        tracking: false,
+        tag: 'ssmgr',
+        replyTo: 'support@example.com',
+      });
+
+      const info = await new Promise((resolve, reject) => {
+        mgTransporter.sendMail({
+          to: 'user@example.com',
+          subject: 'Verify Code',
+          text: 'Code: 123456',
+        }, (err, data) => err ? reject(err) : resolve(data));
+      });
+
+      assert.equal(info.message, 'Queued. Thank you.');
+      assert.equal(lastReq.method, 'POST');
+      assert.equal(lastReq.url, '/v3/mg.example.com/messages');
+      assert.equal(lastReq.url.includes(secretKey), false);
+      assert.equal(lastReq.auth, 'Basic ' + Buffer.from(`api:${secretKey}`, 'utf8').toString('base64'));
+      assert.match(lastReq.contentType, /^multipart\/form-data;/);
+      assert.ok(lastReq.body.includes('name="from"\r\n\r\n"SSMgr Test" <noreply@mg.example.com>'));
+      assert.ok(lastReq.body.includes('name="to"\r\n\r\nuser@example.com'));
+      assert.ok(lastReq.body.includes('name="subject"\r\n\r\nVerify Code'));
+      assert.ok(lastReq.body.includes('name="text"\r\n\r\nCode: 123456'));
+      assert.ok(lastReq.body.includes('name="o:tracking"\r\n\r\nno'));
+      assert.ok(lastReq.body.includes('name="o:tag"\r\n\r\nssmgr'));
+      assert.ok(lastReq.body.includes('name="h:Reply-To"\r\n\r\nsupport@example.com'));
+
+      respondStatus = 401;
+      respondBody = JSON.stringify({ message: 'Forbidden' });
+      const err401 = await new Promise(resolve => {
+        mgTransporter.sendMail({
+          to: 'user@example.com',
+          subject: 'Fail Test',
+          text: 'Body',
+        }, err => resolve(err));
+      });
+      assert.ok(err401 instanceof Error);
+      assert.match(err401.message, /401/);
+      assert.match(err401.message, /region/);
+      assert.equal(err401.message.includes(secretKey), false);
+    } finally {
+      await new Promise(resolve => server.close(() => resolve()));
+    }
   });
 });
 

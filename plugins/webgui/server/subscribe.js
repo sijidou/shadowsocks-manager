@@ -855,11 +855,37 @@ const getSubscribeAccountForUser = async (req, res) => {
   }
 };
 
+const normalizeSubscribeOrigin = raw => {
+  const trimmed = String(raw || '').trim().replace(/\/+$/, '');
+  if (!trimmed) { return ''; }
+  let candidate = trimmed;
+  if (candidate.startsWith('//')) {
+    candidate = `https:${candidate}`;
+  } else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(candidate)) {
+    candidate = `https://${candidate.replace(/^\/+/, '')}`;
+  }
+  try {
+    const u = new URL(candidate);
+    if (u.protocol === 'http:' && (u.port === '' || u.port === '80')) {
+      u.port = '';
+    }
+    u.protocol = 'https:';
+    if (u.port === '443') {
+      u.port = '';
+    }
+    const basePath = u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, '');
+    return `${u.origin}${basePath}`;
+  } catch {
+    return candidate.replace(/^http:\/\//i, 'https://').replace(/\/+$/, '');
+  }
+};
+
 module.exports = {
   parsePluginOptions,
   deterministicUuid,
   dedupeServers,
   detectSubscribeType,
+  normalizeSubscribeOrigin,
   computeAccountUsage,
   getSubscribeAccountForUser,
 };

@@ -117,7 +117,32 @@ app
         $scope.pay.status = 'choose';
         return $http.get(`/api/user/account/${account.id}/subscribe?from=app`).then(s => s.data);
       }).then(success => {
-        $scope.subscribe = `${window.location.origin}/api/user/account/subscribe/${success.subscribe}?type=clash&ip=0&flow=0`;
+        const toHttpsOrigin = raw => {
+          const trimmed = String(raw || '').trim().replace(/\/+$/, '');
+          if (!trimmed) { return ''; }
+          let candidate = trimmed;
+          if (candidate.startsWith('//')) {
+            candidate = `https:${candidate}`;
+          } else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(candidate)) {
+            candidate = `https://${candidate.replace(/^\/+/, '')}`;
+          }
+          try {
+            const u = new URL(candidate);
+            if (u.protocol === 'http:' && (u.port === '' || u.port === '80')) {
+              u.port = '';
+            }
+            u.protocol = 'https:';
+            if (u.port === '443') {
+              u.port = '';
+            }
+            const basePath = u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, '');
+            return `${u.origin}${basePath}`;
+          } catch {
+            return candidate.replace(/^http:\/\//i, 'https://').replace(/\/+$/, '');
+          }
+        };
+        const subOrigin = toHttpsOrigin(($scope.config && $scope.config.site) || window.location.origin || '');
+        $scope.subscribe = `${subOrigin}/api/user/account/subscribe/${success.subscribe}?type=clash&ip=0&flow=0`;
         return compareAccountInfo();
       }).then(result => {
         if(!result) {

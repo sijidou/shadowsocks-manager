@@ -518,4 +518,15 @@ describe('plugins/webgui/server/subscribe', () => {
     }, resSing);
     assert.ok(resSing.jsonData.outbounds.filter(o => o.type === 'shadowsocks').every(o => o.method === 'aes-256-gcm'));
   });
+
+  it('normalizes subscription origins to forced https://', () => {
+    assert.equal(subscribe.normalizeSubscribeOrigin('http://panel.example.com'), 'https://panel.example.com');
+    assert.equal(subscribe.normalizeSubscribeOrigin('http://panel.example.com/'), 'https://panel.example.com');
+    assert.equal(subscribe.normalizeSubscribeOrigin('http://panel.example.com:80'), 'https://panel.example.com');
+    assert.equal(subscribe.normalizeSubscribeOrigin('http://panel.example.com:8443/'), 'https://panel.example.com:8443');
+    assert.equal(subscribe.normalizeSubscribeOrigin('https://panel.example.com:443/'), 'https://panel.example.com');
+    assert.equal(subscribe.normalizeSubscribeOrigin('panel.example.com'), 'https://panel.example.com');
+    assert.equal(subscribe.normalizeSubscribeOrigin('//panel.example.com/'), 'https://panel.example.com');
+    assert.equal(subscribe.normalizeSubscribeOrigin('http://[2001:db8::1]:80'), 'https://[2001:db8::1]');
+  });
 });

@@ -16,7 +16,6 @@ const flowPack = appRequire('plugins/webgui_order/flowPack');
 const macAccountPlugin = appRequire('plugins/macAccount/index');
 const accountFlow = appRequire('plugins/account/accountFlow');
 const webguiTag = appRequire('plugins/webgui_tag');
-const webguiFreeAccount = appRequire('plugins/webgui_free_account/index');
 const ciphers = appRequire('init/ciphers');
 const netUtils = appRequire('init/netUtils');
 
@@ -120,7 +119,6 @@ exports.getAccountUsage = async (req, res) => {
   try {
     const userId = req.session.user;
     const accounts = await account.getAccount({ userId });
-    webguiFreeAccount.setAccount(userId).catch(() => {});
     const day = [
       moment().startOf('day').valueOf(),
       moment().add(1, 'day').startOf('day').valueOf(),

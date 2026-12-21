@@ -6,38 +6,63 @@ const config = appRequire('services/config').all();
 const crypto = require('crypto');
 const spawn = require('child_process').spawn;
 
-const run = async () => {
-  if(typeof global.isMainWorker === 'function' && !global.isMainWorker()) {
-    return;
+const buildSpawnSpec = (rawRunParams, ssConfig = {}) => {
+  if (!rawRunParams) {
+    return null;
   }
-  let runParams = config.runShadowsocks;
-  let type = 'libev';
-  let method = 'aes-256-gcm';
-  if(!runParams) {
-    return;
+  const strParams = (typeof rawRunParams === 'boolean' && rawRunParams) ? '' : String(rawRunParams);
+  let explicitMethod = null;
+  if (strParams.includes(':')) {
+    explicitMethod = strParams.split(':').slice(1).join(':').trim() || null;
   }
-  if(typeof runParams === 'boolean' && runParams) {
-    runParams = '';
-  }
-  if(runParams.includes(':')) {
-    method = runParams.split(':')[1];
-  }
+  const fallbackMethod = explicitMethod || 'aes-256-gcm';
+  const address = ssConfig.address || '127.0.0.1:6001';
   const pluginOptions = [
-    ...(config.shadowsocks['plugin'] ? ['--plugin', config.shadowsocks['plugin']] : []),
-    ...(config.shadowsocks['plugin-opts'] ? ['--plugin-opts', config.shadowsocks['plugin-opts']] : []),
+    ...(ssConfig['plugin'] ? ['--plugin', ssConfig['plugin']] : []),
+    ...(ssConfig['plugin-opts'] ? ['--plugin-opts', ssConfig['plugin-opts']] : []),
   ];
-  let shadowsocks;
-  if(runParams.includes('python')) {
-    type = 'python';
+
+  if (strParams.includes('python')) {
     const tempPassword = crypto.randomBytes(8).toString('hex');
     // there is no SIP003 support in the python port, so just ignore the pluginOptions
-    shadowsocks = spawn('ssserver', ['-m', method, '-p', '65535', '-k', tempPassword, '--manager-address', config.shadowsocks.address]);
-  } else if(runParams.includes('rust')) {
-    type = 'rust';
-    shadowsocks = spawn('ssmanager', [ '-m', method, '-U', '-s', '::', '--tcp-no-delay', '--tcp-fast-open', '--tcp-multipath', '-n', '51200', '--manager-address', config.shadowsocks.address, ...pluginOptions]);
-  } else {
-    shadowsocks = spawn('ss-manager', [ '-v', '-m', method, '-u', '--manager-address', config.shadowsocks.address, ...pluginOptions]);
+    return {
+      type: 'python',
+      command: 'ssserver',
+      args: ['-m', fallbackMethod, '-p', '65535', '-k', tempPassword, '--manager-address', address],
+    };
   }
+  if (strParams.includes('rust')) {
+    return {
+      type: 'rust',
+      command: 'ssmanager',
+      args: [
+        ...(explicitMethod ? ['-m', explicitMethod] : []),
+        '-U',
+        '-s', '::',
+        '--tcp-no-delay',
+        '--tcp-fast-open',
+        '-n', '51200',
+        '--manager-addr', address,
+        ...pluginOptions,
+      ],
+    };
+  }
+  return {
+    type: 'libev',
+    command: 'ss-manager',
+    args: ['-v', '-m', fallbackMethod, '-u', '--manager-address', address, ...pluginOptions],
+  };
+};
+
+const run = async () => {
+  if (typeof global.isMainWorker === 'function' && !global.isMainWorker()) {
+    return;
+  }
+  const spec = buildSpawnSpec(config.runShadowsocks, config.shadowsocks);
+  if (!spec) {
+    return;
+  }
+  const shadowsocks = spawn(spec.command, spec.args);
 
   const cleanup = () => {
     try {
@@ -59,8 +84,9 @@ const run = async () => {
   shadowsocks.on('close', (code) => {
     logger.error(`child process exited with code ${code}`);
   });
-  logger.info(`Run shadowsocks (${type})`);
+  logger.info(`Run shadowsocks (${spec.type})`);
   return;
 };
 
 exports.run = run;
+exports.buildSpawnSpec = buildSpawnSpec;

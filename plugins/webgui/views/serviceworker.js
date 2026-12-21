@@ -1,4 +1,4 @@
-const ONLINE_CACHE_NAME = '2026-12-19-cleanup <%= serviceWorkerTime %>';
+const ONLINE_CACHE_NAME = '2026-12-21-https-sub <%= serviceWorkerTime %>';
 const isSWOpen = <%- JSON.stringify(Boolean(serviceWorker)) %>;
 
 const emptyCacheUrl = [];

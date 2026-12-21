@@ -3,7 +3,6 @@ module.exports = [
     ignores: [
       'node_modules/**',
       'plugins/webgui/libs/**',
-      'plugins/freeAccount/libs/**',
       'docs/**',
       'plugins/webgui/views/**',
     ],

@@ -9,7 +9,6 @@ const category = [
   'system',
   'account',
   'email',
-  'freeAccount',
   'webgui',
   'express',
   'flowSaver',
