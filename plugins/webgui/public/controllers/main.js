@@ -76,10 +76,60 @@ app.controller('MainController', ['$scope', '$localStorage', '$location', '$http
         $scope.config.fullscreenSkin = false;
       }
     };
+    const sanitizeAnalyticsPath = rawPath => {
+      if (typeof rawPath !== 'string') {
+        return null;
+      }
+      let clean = rawPath.split('?')[0].split('#')[0].trim();
+      if (!clean) {
+        return '/';
+      }
+      if (!clean.startsWith('/')) {
+        clean = '/' + clean;
+      }
+      clean = clean.replace(/\/{2,}/g, '/');
+      if (clean.length > 1 && clean.endsWith('/')) {
+        clean = clean.slice(0, -1);
+      }
+      if (clean === '/home/index') {
+        return '/';
+      }
+      if (/^\/home\/password\/reset\/.+/i.test(clean)) {
+        return '/home/password/reset/[redacted]';
+      }
+      if (/^\/home\/mac\/.+/i.test(clean)) {
+        return '/home/mac/[redacted]';
+      }
+      if (clean === '/admin' || clean.startsWith('/admin/') || clean === '/api' || clean.startsWith('/api/')) {
+        return null;
+      }
+      if (!/^\/[a-zA-Z0-9/_.\-[\]]{0,95}$/.test(clean)) {
+        return null;
+      }
+      return clean;
+    };
+    let lastTrackedPath = '';
+    let lastTrackedAt = 0;
     $scope.$on('$stateChangeSuccess', () => {
       $scope.currentState = $state.current.name;
       $localStorage.home.url = $location.url();
       setFs();
+      if ($scope.config.analytics && $scope.config.status !== 'admin') {
+        const cleanPath = sanitizeAnalyticsPath($location.path());
+        const now = Date.now();
+        if (cleanPath && (cleanPath !== lastTrackedPath || now - lastTrackedAt > 2000)) {
+          lastTrackedPath = cleanPath;
+          lastTrackedAt = now;
+          if (typeof window.gtag === 'function') {
+            window.gtag('event', 'page_view', {
+              page_title: document.title,
+              page_path: cleanPath,
+              page_location: window.location.origin + cleanPath,
+            });
+          }
+          $http.post('/api/home/visit', { path: cleanPath }).catch(() => {});
+        }
+      }
     });
     $scope.$watch('config.skin', () => {
       setFs();

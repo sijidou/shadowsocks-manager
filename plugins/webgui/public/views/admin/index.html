@@ -109,4 +109,51 @@
             </md-card-content>
         </md-card>
     </div>
+    <div flex="100" ng-if="id === 1 && analyticsSummary && analyticsSummary.enabled">
+        <md-card>
+            <md-card-header layout="row" layout-align="space-between center">
+                <md-card-header-text>
+                    <span class="md-headline" translate>站点访问概况</span>
+                    <span class="md-subhead">GA4 · {{ analyticsSummary.measurementId }}</span>
+                </md-card-header-text>
+                <md-button class="md-primary" ng-href="{{ analyticsSummary.reportUrl }}" target="_blank" rel="noopener noreferrer">
+                    <md-icon class="material-icons" style="font-size: 18px; width: 18px; height: 18px; margin-right: 4px;">open_in_new</md-icon>
+                    <span translate>GA4 报表</span>
+                </md-button>
+            </md-card-header>
+            <md-card-content>
+                <div class="ssmgr-ga-grid">
+                    <div class="ssmgr-ga-stat">
+                        <div class="ssmgr-ga-label" translate>30分钟在线</div>
+                        <div class="ssmgr-ga-value">{{ analyticsSummary.online30m }}</div>
+                    </div>
+                    <div class="ssmgr-ga-stat">
+                        <div class="ssmgr-ga-label" translate>今日访客 / 浏览</div>
+                        <div class="ssmgr-ga-value">{{ analyticsSummary.today.uv }} / {{ analyticsSummary.today.pv }}</div>
+                    </div>
+                    <div class="ssmgr-ga-stat">
+                        <div class="ssmgr-ga-label" translate>昨日访客 / 浏览</div>
+                        <div class="ssmgr-ga-value">{{ analyticsSummary.yesterday.uv }} / {{ analyticsSummary.yesterday.pv }}</div>
+                    </div>
+                    <div class="ssmgr-ga-stat">
+                        <div class="ssmgr-ga-label" translate>近7日访客 / 浏览</div>
+                        <div class="ssmgr-ga-value">{{ analyticsSummary.last7Days.uv }} / {{ analyticsSummary.last7Days.pv }}</div>
+                    </div>
+                </div>
+                <div ng-if="analyticsSummary.topPages && analyticsSummary.topPages.length" style="margin-top: 14px;">
+                    <div class="ssmgr-ga-subtitle" translate>今日热门页面</div>
+                    <md-list style="padding-top: 0;">
+                        <md-divider></md-divider>
+                        <md-list-item ng-repeat="page in analyticsSummary.topPages">
+                            <div flex layout="row" layout-align="space-between center">
+                                <div style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85em;" flex="70">{{ page.path }}</div>
+                                <div flex="30" style="text-align: right; color: #777; font-size: 0.82em;">{{ page.uv }} UV / {{ page.pv }} PV</div>
+                            </div>
+                            <md-divider></md-divider>
+                        </md-list-item>
+                    </md-list>
+                </div>
+            </md-card-content>
+        </md-card>
+    </div>
 </div>

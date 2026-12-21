@@ -146,12 +146,14 @@ app.factory('adminApi', ['$http', '$q', 'moment', 'preload', '$timeout', 'config
       $http.get('/api/admin/user/recentLogin').then(success => success.data),
       $http.get('/api/admin/paypal/recentOrder').then(success => success.data),
       $http.get('/api/admin/flow/top').then(success => success.data),
+      $http.get('/api/admin/analytics/summary').then(success => success.data).catch(() => ({ enabled: false })),
     ]).then(success => {
       return {
         signup: success[0],
         login: success[1],
         paypalOrder: success[2],
         topFlow: success[3],
+        analytics: success[4],
       };
     });
     return indexInfoPromise;

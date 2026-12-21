@@ -122,15 +122,27 @@ app.controller('AdminSettingsController', ['$scope', '$state',
       }
     });
   }
-]).controller('AdminBaseSettingController', ['$scope', '$http', '$timeout', '$state', '$q',
-  ($scope, $http, $timeout, $state, $q) => {
+]).controller('AdminBaseSettingController', ['$scope', '$http', '$timeout', '$state', '$q', '$localStorage',
+  ($scope, $http, $timeout, $state, $q, $localStorage) => {
     $scope.setTitle('基本设置');
     $scope.setMenuButton('arrow_back', 'admin.settings');
     $scope.baseData = {};
+    $scope.gaIdError = '';
+    $scope.gaPropError = '';
+    const gaIdPattern = /^(G|GT)-[A-Z0-9]{4,20}$/i;
+    const gaPropPattern = /^(?:properties\/)?\d{4,20}$/i;
     let lastSave = 0;
     let lastSavePromise = null;
     const saveTime = 2000;
     $scope.saveSetting = () => {
+      const rawGaId = String($scope.baseData.googleAnalytics || '').trim();
+      const rawPropId = String($scope.baseData.googleAnalyticsPropertyId || '').trim();
+      $scope.gaIdError = (rawGaId && !gaIdPattern.test(rawGaId)) ? '格式示例：G-XXXXXXXXXX' : '';
+      $scope.gaPropError = (rawPropId && !gaPropPattern.test(rawPropId)) ? '请填写纯数字媒体资源 ID' : '';
+      if ($scope.gaIdError || $scope.gaPropError) {
+        lastSavePromise && $timeout.cancel(lastSavePromise);
+        return;
+      }
       if(Date.now() - lastSave <= saveTime) {
         lastSavePromise && $timeout.cancel(lastSavePromise);
       }
@@ -139,6 +151,14 @@ app.controller('AdminSettingsController', ['$scope', '$state',
       lastSavePromise = $timeout(() => {
         $http.put('/api/admin/setting/base', {
           data: $scope.baseData,
+        }).then(() => {
+          if ($localStorage.admin) {
+            delete $localStorage.admin.indexInfo;
+          }
+        }).catch(err => {
+          if (err && err.status === 400 && $scope.toast) {
+            $scope.toast(typeof err.data === 'string' && err.data ? err.data : '保存设置失败');
+          }
         });
       }, timeout);
     };

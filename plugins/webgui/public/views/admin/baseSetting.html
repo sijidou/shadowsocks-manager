@@ -24,6 +24,22 @@
                         </md-list-item>
                         <md-divider></md-divider>
                         <md-list-item>
+                            <md-input-container class="md-block" style="margin-bottom: -10px; width: 100%;">
+                                <label translate>Google Analytics 4 衡量 ID</label>
+                                <input type="text" name="googleAnalytics" ng-model="baseData.googleAnalytics" placeholder="G-XXXXXXXXXX" autocomplete="off">
+                                <div class="hint" ng-if="gaIdError" style="color: #d32f2f; font-size: 12px; margin-top: 4px;">{{ gaIdError }}</div>
+                            </md-input-container>
+                        </md-list-item>
+                        <md-divider></md-divider>
+                        <md-list-item>
+                            <md-input-container class="md-block" style="margin-bottom: -10px; width: 100%;">
+                                <label translate>GA4 媒体资源 ID（可选，用于直达报表）</label>
+                                <input type="text" name="googleAnalyticsPropertyId" ng-model="baseData.googleAnalyticsPropertyId" placeholder="123456789" autocomplete="off">
+                                <div class="hint" ng-if="gaPropError" style="color: #d32f2f; font-size: 12px; margin-top: 4px;">{{ gaPropError }}</div>
+                            </md-input-container>
+                        </md-list-item>
+                        <md-divider></md-divider>
+                        <md-list-item>
                             <div class="md-list-item-text" style="width: 100%;" layout="row" layout-align="space-between center">
                                 <div flex="75" translate>使用Service Worker缓存静态页面</div>
                                 <div flex layout="row" layout-align="end center"><md-switch ng-model="baseData.serviceWorker" ng-change="serviceWorkerUpdate()" aria-label="serviceWorker"></md-switch></div>

@@ -151,6 +151,8 @@ plugins:
     # tls: { key: '/path/key', cert: '/path/cert' }  # 可选原生 HTTPS（TLSv1.2+）
     # language: 'zh-CN'                  # zh-CN / en-US / ja-JP / ko-KR / ru-RU
     skin: 'default'                      # 详见下方「主题与皮肤一览」
+    # googleAnalytics: 'G-XXXXXXXXXX'    # 可选 GA4 衡量 ID（亦可在后台基本设置动态配置）
+    # googleAnalyticsPropertyId: '123456789' # 可选 GA4 媒体资源 ID（用于一键直达报表）
     # icon: '/path/to/icon.png'
     # cdn: 'https://cdn.example.com'
     # cors: ['https://panel.example.com']
@@ -169,6 +171,14 @@ plugins:
 | `admin_username` / `admin_password` | — | 空数据库首启自动创建 `id=1` 管理员 |
 | `tls.key` / `tls.cert` / `tls.ca` | — | 原生 HTTPS（TLSv1.2+） |
 | `skin` | `'default'` | 首页皮肤标识，支持自定义 `~/.ssmgr/skin/<name>.html` |
+| `googleAnalytics` | — | GA4 衡量 ID（如 `G-XXXXXXXXXX` 或 `GT-XXXXXXXX`）；旧版 `UA-*` 已停用并自动忽略 |
+| `googleAnalyticsPropertyId` | — | 可选纯数字 GA4 媒体资源 ID，用于后台一键直达该媒体资源报表 |
+
+### Google Analytics 4 访问统计
+
+- **获取 ID**：在 Google Analytics 控制台进入 **管理 → 数据流 → Web** 获取衡量 ID（`G-XXXXXXXXXX`）；如需直达报表，在 **管理 → 媒体资源设置** 复制纯数字媒体资源 ID。
+- **配置方式**：支持写入 `m.yml`（`plugins.webgui.googleAnalytics`）或在后台 **设置 → 基本设置** 在线填写（立即生效，无需重启；未配置时不加载任何第三方统计脚本，且会自动忽略已停用的 `UA-*` 旧 ID）。
+- **快捷查看访问情况**：启用后，主管理员（`id=1`）在管理后台首页会看到 **「站点访问概况」** 卡片，直接展示 **30 分钟在线人数**、**今日 / 昨日 / 近 7 日 UV 与 PV** 及 **今日热门页面**（仅按每日随机加盐哈希聚合计数，不保存访客原始 IP，并自动过滤爬虫与敏感 Token 路径）；点击卡片右上角 **「GA4 报表」** 即可一键跳转 Google Analytics 查看完整分析。
 
 ### WebGUI 主题与皮肤一览
 

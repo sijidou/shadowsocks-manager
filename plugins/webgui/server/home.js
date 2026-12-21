@@ -12,6 +12,7 @@ const knex = appRequire('init/knex').knex;
 const emailPlugin = appRequire('plugins/email/index');
 const groupPlugin = appRequire('plugins/group/index');
 const push = appRequire('plugins/webgui/server/push');
+const analytics = appRequire('plugins/webgui/server/analytics');
 const macAccount = appRequire('plugins/macAccount/index');
 const axios = require('axios');
 const TwitterLogin = appRequire('plugins/webgui/server/twitterLogin');
@@ -722,6 +723,7 @@ exports.status = async (req, res) => {
         recommendedMethod,
       };
     }
+    const analyticsCfg = analytics.resolveConfig(config.plugins.webgui, base);
     res.send({
       status,
       id,
@@ -745,6 +747,7 @@ exports.status = async (req, res) => {
       github_login_client_id,
       twitter_login_client_id,
       crisp,
+      analytics: analyticsCfg.measurementId,
       showAllServer,
       ciphers: ciphers.ALL_METHODS,
       aead2022Ciphers: ciphers.AEAD_2022_METHODS,

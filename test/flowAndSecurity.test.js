@@ -1327,7 +1327,7 @@ describe('v1.1.0 release, automatic dark mode, skins, and README', () => {
 
   it('includes all documented built-in skins with login/signup links and caches new skins in serviceworker.js', () => {
     const sw = fs.readFileSync(path.join(rootDir, 'plugins/webgui/views/serviceworker.js'), 'utf8');
-    assert.match(sw, /2026-12-21-v1\.1-skins/);
+    assert.match(sw, /ONLINE_CACHE_NAME = '2026-12-21-v1\.1-/);
 
     for (const skin of expectedSkins) {
       const filePath = path.join(rootDir, `plugins/webgui/public/views/skin/${skin}.html`);
@@ -1355,3 +1355,146 @@ describe('v1.1.0 release, automatic dark mode, skins, and README', () => {
     }
   });
 });
+
+describe('Google Analytics 4 (GA4) refactor & admin quick visit overview', () => {
+  const rootDir = path.resolve(__dirname, '..');
+  const analytics = require('../plugins/webgui/server/analytics');
+
+  it('validates GA4 IDs, rejects legacy UA and XSS strings, and resolves baseSetting overrides', () => {
+    assert.deepEqual(analytics.parseMeasurementId('g-ab12cd34ef'), {
+      measurementId: 'G-AB12CD34EF',
+      valid: true,
+      isLegacyUa: false,
+    });
+    assert.deepEqual(analytics.parseMeasurementId('GT-XYZ12345'), {
+      measurementId: 'GT-XYZ12345',
+      valid: true,
+      isLegacyUa: false,
+    });
+    const legacy = analytics.parseMeasurementId('UA-140334082-1');
+    assert.equal(legacy.valid, false);
+    assert.equal(legacy.isLegacyUa, true);
+    assert.equal(legacy.measurementId, '');
+
+    const xss = analytics.parseMeasurementId('G-12345"><script>alert(1)</script>');
+    assert.equal(xss.valid, false);
+    assert.equal(xss.measurementId, '');
+
+    assert.deepEqual(analytics.parsePropertyId('properties/987654321'), {
+      propertyId: '987654321',
+      valid: true,
+    });
+    assert.equal(analytics.parsePropertyId('abc-123').valid, false);
+    assert.equal(
+      analytics.buildReportUrl('987654321'),
+      'https://analytics.google.com/analytics/web/#/p987654321/reports/intelligenthome'
+    );
+    assert.equal(
+      analytics.buildReportUrl(''),
+      'https://analytics.google.com/analytics/web/'
+    );
+
+    const disabledCfg = analytics.resolveConfig({}, {});
+    assert.equal(disabledCfg.enabled, false);
+    assert.equal(disabledCfg.measurementId, '');
+
+    const objCfg = analytics.resolveConfig(
+      { googleAnalytics: { measurementId: 'G-FILE1111', propertyId: '111111' } },
+      {}
+    );
+    assert.equal(objCfg.enabled, true);
+    assert.equal(objCfg.measurementId, 'G-FILE1111');
+    assert.equal(objCfg.propertyId, '111111');
+
+    const overridden = analytics.resolveConfig(
+      { googleAnalytics: 'G-FILE1111', googleAnalyticsPropertyId: '111111' },
+      { googleAnalytics: 'g-ui222222', googleAnalyticsPropertyId: '222222' }
+    );
+    assert.equal(overridden.measurementId, 'G-UI222222');
+    assert.equal(overridden.propertyId, '222222');
+    assert.equal(overridden.configMeasurementId, 'G-FILE1111');
+  });
+
+  it('sanitizes SPA paths, redacts sensitive tokens, skips admin routes, and detects bots', () => {
+    assert.equal(analytics.sanitizeAnalyticsPath('/home/index'), '/');
+    assert.equal(analytics.sanitizeAnalyticsPath('/home/login?next=/user/account#top'), '/home/login');
+    assert.equal(analytics.sanitizeAnalyticsPath('/home/password/reset/secret-token-123'), '/home/password/reset/[redacted]');
+    assert.equal(analytics.sanitizeAnalyticsPath('/home/mac/aa-bb-cc-dd-ee-ff'), '/home/mac/[redacted]');
+    assert.equal(analytics.sanitizeAnalyticsPath('/admin/server'), null);
+    assert.equal(analytics.sanitizeAnalyticsPath('/api/user/account'), null);
+    assert.equal(analytics.sanitizeAnalyticsPath('/bad<script>path'), null);
+    assert.equal(analytics.isBotUserAgent('Googlebot/2.1'), true);
+    assert.equal(analytics.isBotUserAgent('Mozilla/5.0 Chrome/130.0'), false);
+  });
+
+  it('aggregates PV/UV with deduplication, 30m online count, and top pages in webguiVisitDaily', async () => {
+    const dbFile = path.join(os.tmpdir(), `ssmgr-ga4-${Date.now()}-${Math.random().toString(16).slice(2)}.sqlite`);
+    const knexLib = require('knex');
+    const testKnex = knexLib({
+      client: 'better-sqlite3',
+      connection: { filename: dbFile },
+      useNullAsDefault: true,
+    });
+    try {
+      analytics.resetRuntimeStateForTest();
+      await testKnex.schema.createTable('webguiVisitDaily', table => {
+        table.increments('id').primary();
+        table.string('date', 16).notNullable();
+        table.string('path', 128).notNullable();
+        table.integer('pv').notNullable().defaultTo(0);
+        table.integer('uv').notNullable().defaultTo(0);
+        table.unique(['date', 'path'], 'uniq_webgui_visit_date_path');
+        table.index(['date'], 'idx_webgui_visit_date');
+      });
+
+      const baseTime = Date.now();
+      const ua = 'Mozilla/5.0 (Linux; Android 14) Chrome/130.0';
+      assert.equal(await analytics.recordVisit({ knexInstance: testKnex, ip: '203.0.113.10', userAgent: ua, path: '/home/index', now: baseTime }), true);
+      // Duplicate hit within 3s should be deduplicated
+      assert.equal(await analytics.recordVisit({ knexInstance: testKnex, ip: '203.0.113.10', userAgent: ua, path: '/', now: baseTime + 1000 }), false);
+      // Same visitor navigates to login page -> total PV +1 (UV unchanged), /home/login PV+1 UV+1
+      assert.equal(await analytics.recordVisit({ knexInstance: testKnex, ip: '203.0.113.10', userAgent: ua, path: '/home/login', now: baseTime + 5000 }), true);
+      // Second distinct visitor visits home
+      assert.equal(await analytics.recordVisit({ knexInstance: testKnex, ip: '203.0.113.20', userAgent: ua, path: '/', now: baseTime + 6000 }), true);
+      // Bot ignored
+      assert.equal(await analytics.recordVisit({ knexInstance: testKnex, ip: '203.0.113.30', userAgent: 'curl/8.5.0', path: '/', now: baseTime + 7000 }), false);
+
+      const summary = await analytics.querySummary({
+        knexInstance: testKnex,
+        webguiCfg: { googleAnalytics: 'G-TEST1234', googleAnalyticsPropertyId: '555666' },
+        baseSetting: {},
+        now: baseTime + 8000,
+      });
+
+      assert.equal(summary.enabled, true);
+      assert.equal(summary.measurementId, 'G-TEST1234');
+      assert.equal(summary.propertyId, '555666');
+      assert.equal(summary.online30m, 2);
+      assert.deepEqual(summary.today, { pv: 3, uv: 2 });
+      assert.deepEqual(summary.last7Days, { pv: 3, uv: 2 });
+      assert.deepEqual(summary.topPages[0], { path: '/', pv: 2, uv: 2 });
+      assert.deepEqual(summary.topPages[1], { path: '/home/login', pv: 1, uv: 1 });
+    } finally {
+      analytics.resetRuntimeStateForTest();
+      await testKnex.destroy();
+      fs.rmSync(dbFile, { force: true });
+    }
+  });
+
+  it('uses GA4 gtag.js in index.html and removes hardcoded UA-140334082-1 from route.js', () => {
+    const indexHtml = fs.readFileSync(path.join(rootDir, 'plugins/webgui/views/index.html'), 'utf8');
+    assert.match(indexHtml, /https:\/\/www\.googletagmanager\.com\/gtag\/js\?id=/);
+    assert.match(indexHtml, /send_page_view:\s*false/);
+    assert.ok(!indexHtml.includes('google-analytics.com/analytics.js'));
+
+    const routeJs = fs.readFileSync(path.join(rootDir, 'plugins/webgui/server/route.js'), 'utf8');
+    assert.ok(!routeJs.includes('UA-140334082-1'));
+    assert.match(routeJs, /\/api\/home\/visit/);
+    assert.match(routeJs, /\/api\/admin\/analytics\/summary/);
+
+    const sw = fs.readFileSync(path.join(rootDir, 'plugins/webgui/views/serviceworker.js'), 'utf8');
+    assert.match(sw, /2026-12-21-v1\.1-ga4/);
+    assert.match(sw, /event\.request\.method !== 'GET'/);
+  });
+});
+

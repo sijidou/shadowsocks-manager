@@ -1,4 +1,4 @@
-const ONLINE_CACHE_NAME = '2026-12-21-v1.1-skins <%= serviceWorkerTime %>';
+const ONLINE_CACHE_NAME = '2026-12-21-v1.1-ga4 <%= serviceWorkerTime %>';
 const isSWOpen = <%- JSON.stringify(Boolean(serviceWorker)) %>;
 
 const emptyCacheUrl = [];
@@ -151,6 +151,13 @@ self.addEventListener('install', event => {
 });
 
 self.addEventListener('fetch', event => {
+  if (
+    event.request.method !== 'GET' ||
+    !event.request.url.startsWith(self.registration.scope) ||
+    event.request.url.startsWith(self.registration.scope + 'api/')
+  ) {
+    return;
+  }
   const isMatch = () => {
     return (
       event.request.url.match(self.registration.scope + 'user/') ||

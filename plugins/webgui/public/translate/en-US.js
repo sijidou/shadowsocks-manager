@@ -237,4 +237,13 @@ module.exports = {
   '更换链接': 'Reset Link',
   '若更换链接，原有的订阅链接将失效，是否继续？': 'Resetting will invalidate your existing subscription URL. Continue?',
   '继续': 'Continue',
+  '站点访问概况': 'Site Visit Overview',
+  'GA4 报表': 'GA4 Reports',
+  '30分钟在线': 'Active (30 min)',
+  '今日访客 / 浏览': 'Today UV / PV',
+  '昨日访客 / 浏览': 'Yesterday UV / PV',
+  '近7日访客 / 浏览': 'Last 7 Days UV / PV',
+  '今日热门页面': 'Top Pages Today',
+  'Google Analytics 4 衡量 ID': 'Google Analytics 4 Measurement ID',
+  'GA4 媒体资源 ID（可选，用于直达报表）': 'GA4 Property ID (optional, for direct report link)',
 };

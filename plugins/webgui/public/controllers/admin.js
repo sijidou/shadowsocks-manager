@@ -189,6 +189,7 @@ app.controller('AdminController', ['$scope', '$mdMedia', '$mdSidenav', '$state',
       $scope.loginUsers = $localStorage.admin.indexInfo.data.login;
       $scope.paypalOrders = $localStorage.admin.indexInfo.data.paypalOrder;
       $scope.topFlow = $localStorage.admin.indexInfo.data.topFlow;
+      $scope.analyticsSummary = $localStorage.admin.indexInfo.data.analytics;
     }
     $scope.toUser = id => {
       $state.go('admin.userPage', { userId: id });
@@ -215,6 +216,7 @@ app.controller('AdminController', ['$scope', '$mdMedia', '$mdSidenav', '$state',
         $scope.loginUsers = success.login;
         $scope.paypalOrders = success.paypalOrder;
         $scope.topFlow = success.topFlow;
+        $scope.analyticsSummary = success.analytics;
       });
     };
     updateIndexInfo();

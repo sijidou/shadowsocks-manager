@@ -1,6 +1,7 @@
 const knex = appRequire('init/knex').knex;
 const user = appRequire('plugins/user/index');
 const ciphers = appRequire('init/ciphers');
+const analytics = appRequire('plugins/webgui/server/analytics');
 
 const setDefaultValue = (key, value) => {
   knex('webguiSetting').select().where({
@@ -40,6 +41,8 @@ setDefaultValue('base', {
   themeAccent: 'pink',
   themePrimary: 'blue',
   serviceWorker: false,
+  googleAnalytics: '',
+  googleAnalyticsPropertyId: '',
 });
 setDefaultValue('payment', {
   hour: {
@@ -165,12 +168,29 @@ exports.getBase = (req, res) => {
 };
 
 exports.modifyBase = (req, res) => {
-  const data = req.body.data;
+  const data = req.body && req.body.data;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return res.status(400).send('Invalid base settings');
+  }
+  const cleanData = Object.assign({}, data);
+  delete cleanData.effectiveGoogleAnalytics;
+  delete cleanData.configGoogleAnalytics;
+  const parsedId = analytics.parseMeasurementId(cleanData.googleAnalytics);
+  if (!parsedId.valid) {
+    return res.status(400).send('Google Analytics 衡量 ID 格式无效（示例：G-XXXXXXXXXX）');
+  }
+  const parsedProp = analytics.parsePropertyId(cleanData.googleAnalyticsPropertyId);
+  if (!parsedProp.valid) {
+    return res.status(400).send('GA4 媒体资源 ID 格式无效（请填写纯数字 ID）');
+  }
+  cleanData.googleAnalytics = parsedId.measurementId;
+  cleanData.googleAnalyticsPropertyId = parsedProp.propertyId;
   knex('webguiSetting').update({
-    value: JSON.stringify(data)
+    value: JSON.stringify(cleanData)
   }).where({
     key: 'base',
-  }).then(success => {
+  }).then(() => {
+    analytics.invalidateConfigCache();
     return res.send('success');
   }).catch(err => {
     console.log(err);

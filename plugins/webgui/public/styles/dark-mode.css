@@ -40,6 +40,44 @@
   border-radius: 4px;
 }
 
+.ssmgr-ga-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ssmgr-ga-stat {
+  padding: 12px 14px;
+  border-radius: 6px;
+  background-color: #f8fafc;
+  border: 1px solid #e5e7eb;
+}
+
+.ssmgr-ga-label {
+  font-size: 0.78em;
+  color: #6b7280;
+}
+
+.ssmgr-ga-value {
+  margin-top: 4px;
+  font-size: 1.35em;
+  font-weight: 600;
+  color: #111827;
+}
+
+.ssmgr-ga-subtitle {
+  font-size: 0.85em;
+  font-weight: 500;
+  color: #4b5563;
+  margin-bottom: 4px;
+}
+
+@media (max-width: 767px) {
+  .ssmgr-ga-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   html,
   body,
@@ -207,6 +245,23 @@
     color: #c9d1d9 !important;
     background-color: rgba(28, 34, 43, 0.88) !important;
     border: 1px solid rgba(240, 246, 252, 0.12);
+  }
+
+  .ssmgr-ga-stat {
+    background-color: #0d1117;
+    border-color: rgba(240, 246, 252, 0.1);
+  }
+
+  .ssmgr-ga-label {
+    color: #8b949e;
+  }
+
+  .ssmgr-ga-value {
+    color: #f0f6fc;
+  }
+
+  .ssmgr-ga-subtitle {
+    color: #c9d1d9;
   }
 
   qr img,

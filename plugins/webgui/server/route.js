@@ -16,6 +16,7 @@ const adminGiftCard = appRequire('plugins/webgui/server/adminGiftCard');
 const adminGroup = appRequire('plugins/webgui/server/adminGroup');
 const adminOrder = appRequire('plugins/webgui/server/adminOrder');
 const push = appRequire('plugins/webgui/server/push');
+const analytics = appRequire('plugins/webgui/server/analytics');
 const os = require('os');
 const path = require('path');
 const knex = appRequire('init/knex').knex;
@@ -34,6 +35,7 @@ const createLimiter = (windowMs, max) => rateLimit({
 const authLimiter = createLimiter(15 * 60 * 1000, 30);
 const emailLimiter = createLimiter(15 * 60 * 1000, 10);
 const subscribeLimiter = createLimiter(5 * 60 * 1000, 60);
+const visitLimiter = createLimiter(60 * 1000, 60);
 
 const numericParamGuard = (req, res, next, val) => {
   if (!/^\d+$/.test(String(val))) {
@@ -105,7 +107,9 @@ app.post('/api/home/logout', home.logout);
 app.post('/api/home/password/sendEmail', emailLimiter, home.sendResetPasswordEmail);
 app.get('/api/home/password/reset', home.checkResetPasswordToken);
 app.post('/api/home/password/reset', authLimiter, home.resetPassword);
+app.post('/api/home/visit', visitLimiter, analytics.postVisit);
 
+app.get('/api/admin/analytics/summary', isAdmin, analytics.getSummary);
 app.get('/api/admin/server', isAdmin, adminServer.getServers);
 app.get('/api/admin/server/:serverId', isAdmin, adminServer.getOneServer);
 app.post('/api/admin/server', isAdmin, isSuperAdmin, adminServer.addServer);
@@ -293,7 +297,6 @@ const configForFrontend = {};
 const cdn = config.plugins.webgui.cdn;
 const keywords = config.plugins.webgui.keywords || ' ';
 const description = config.plugins.webgui.description || ' ';
-const analytics = config.plugins.webgui.googleAnalytics || 'UA-140334082-1';
 const colors = [
   { value: 'red', color: '#F44336' },
   { value: 'pink', color: '#E91E63' },
@@ -337,12 +340,13 @@ const homePage = async (req, res) => {
   configForFrontend.themeAccent = base.themeAccent;
   const filterColor = colors.filter(f => f.value === base.themePrimary);
   configForFrontend.browserColor = filterColor[0] ? filterColor[0].color : '#3F51B5';
+  const analyticsCfg = analytics.resolveConfig(config.plugins.webgui, base);
   return res.render('index', {
     title: base.title,
     cdn,
     keywords,
     description,
-    analytics,
+    analytics: analyticsCfg.measurementId,
     config: configForFrontend,
     paypal: !!(config.plugins.paypal && config.plugins.paypal.use),
   });
