@@ -1617,3 +1617,122 @@ describe('Full-codebase security & logic audit regressions', () => {
     assert.match(userJs, /paypal\.executeOrder\(req\.body, req\.session\.user\)/);
   });
 });
+
+describe('Classic 12 dual-color theme presets & WCAG contrast', () => {
+  const rootDir = path.resolve(__dirname, '..');
+  const themePresets = appRequire('plugins/webgui/themePresets');
+
+  const hexToRgb = hex => {
+    const num = parseInt(hex.replace('#', ''), 16);
+    return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+  };
+  const relativeLuminance = hex => {
+    const [r, g, b] = hexToRgb(hex).map(v => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrastRatio = (a, b) => {
+    const l1 = relativeLuminance(a);
+    const l2 = relativeLuminance(b);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+  const darkInkOn = fillHex => {
+    const [r, g, b] = hexToRgb(fillHex).map(v => Math.round(v * 0.13));
+    return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+  };
+
+  it('defines all 12 requested classic dual-color presets and maps legacy 19 Material colors cleanly', () => {
+    const expectedIds = [
+      'nord',
+      'dracula',
+      'tokyo-night',
+      'gruvbox',
+      'catppuccin',
+      'rose-pine',
+      'everforest',
+      'solarized',
+      'one-dark',
+      'sunset',
+      'emerald',
+      'corporate',
+    ];
+    assert.equal(themePresets.THEME_PRESETS.length, 12);
+    assert.deepEqual(themePresets.THEME_PRESETS.map(p => p.id), expectedIds);
+
+    const legacyColors = [
+      'red', 'pink', 'purple', 'deep-purple', 'indigo', 'blue',
+      'light-blue', 'cyan', 'teal', 'green', 'light-green', 'lime',
+      'yellow', 'amber', 'orange', 'deep-orange', 'brown', 'grey', 'blue-grey',
+    ];
+    for (const color of legacyColors) {
+      const resolved = themePresets.resolvePreset(color, 'pink');
+      assert.ok(expectedIds.includes(resolved.id), `Legacy color ${color} did not resolve to a valid preset`);
+    }
+    assert.equal(themePresets.resolvePreset('nonexistent', 'unknown').id, 'nord');
+    assert.equal(themePresets.resolvePreset('TOKYO-NIGHT', 'tokyo-night-accent').id, 'tokyo-night');
+    assert.equal(themePresets.resolvePreset('', 'dracula-accent').id, 'dracula');
+  });
+
+  it('builds fresh 14-hue AngularJS Material palettes passing WCAG contrast in both light and dark modes', () => {
+    const requiredHues = ['50', '100', '200', '300', '400', '500', '600', '700', '800', '900', 'A100', 'A200', 'A400', 'A700'];
+
+    for (const preset of themePresets.THEME_PRESETS) {
+      const lp1 = themePresets.buildLightPalette(preset.lightPrimary);
+      const lp2 = themePresets.buildLightPalette(preset.lightPrimary);
+      const la = themePresets.buildLightPalette(preset.lightAccent);
+      const dp = themePresets.buildDarkPalette(preset.darkPrimary, preset.darkToolbar);
+      const da = themePresets.buildDarkPalette(preset.darkAccent);
+
+      assert.notEqual(lp1, lp2, 'Palette builder must return fresh objects');
+      for (const palette of [lp1, la, dp, da]) {
+        for (const hue of requiredHues) {
+          assert.match(palette[hue], /^#[0-9A-F]{6}$/, `${preset.id} hue ${hue} must be #RRGGBB`);
+        }
+      }
+
+      // Light mode: buttons/toolbars with white text & links/icons on #FFFFFF card surface
+      for (const [label, hex] of [
+        ['lightPrimary.500', lp1['500']],
+        ['lightPrimary.600', lp1['600']],
+        ['lightAccent.A200', la['A200']],
+        ['lightAccent.A700', la['A700']],
+      ]) {
+        const ratio = contrastRatio(hex, '#FFFFFF');
+        assert.ok(ratio >= 4.5, `${preset.id} ${label} (${hex}) vs #FFFFFF contrast ${ratio.toFixed(2)} < 4.5`);
+      }
+
+      // Dark mode: text/icons on #161B22 card surface & dark ink on luminous buttons/FABs
+      for (const [label, hex] of [
+        ['darkPrimary.500', dp['500']],
+        ['darkPrimary.600', dp['600']],
+        ['darkAccent.A200', da['A200']],
+        ['darkAccent.A700', da['A700']],
+      ]) {
+        const cardRatio = contrastRatio(hex, '#161B22');
+        const inkRatio = contrastRatio(hex, darkInkOn(hex));
+        assert.ok(cardRatio >= 4.5, `${preset.id} ${label} (${hex}) vs #161B22 contrast ${cardRatio.toFixed(2)} < 4.5`);
+        assert.ok(inkRatio >= 4.5, `${preset.id} ${label} (${hex}) vs dark ink contrast ${inkRatio.toFixed(2)} < 4.5`);
+      }
+
+      const toolbarRatio = contrastRatio(dp['800'], '#FFFFFF');
+      assert.ok(toolbarRatio >= 7.0, `${preset.id} darkToolbar (${dp['800']}) vs #FFFFFF contrast ${toolbarRatio.toFixed(2)} < 7.0`);
+    }
+  });
+
+  it('replaces dual 19-color md-grid-list picker with single-click dual-color preset cards', () => {
+    const baseSettingHtml = fs.readFileSync(path.join(rootDir, 'plugins/webgui/public/views/admin/baseSetting.html'), 'utf8');
+    assert.ok(!baseSettingHtml.includes('md-grid-list'));
+    assert.ok(!baseSettingHtml.includes('setPrimaryColor'));
+    assert.ok(!baseSettingHtml.includes('setAccentColor'));
+    assert.match(baseSettingHtml, /selectThemePreset\(preset\)/);
+
+    const adminSettingCtrl = fs.readFileSync(path.join(rootDir, 'plugins/webgui/public/controllers/adminSetting.js'), 'utf8');
+    assert.match(adminSettingCtrl, /\$scope\.themePresets = themePresets\.THEME_PRESETS/);
+    assert.match(adminSettingCtrl, /\$scope\.baseData\.themePrimary = preset\.primaryValue/);
+    assert.match(adminSettingCtrl, /\$scope\.baseData\.themeAccent = preset\.accentValue/);
+    assert.ok(!adminSettingCtrl.includes('setPrimaryColor'));
+  });
+});
+

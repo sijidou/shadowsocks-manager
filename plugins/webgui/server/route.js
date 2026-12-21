@@ -17,6 +17,7 @@ const adminGroup = appRequire('plugins/webgui/server/adminGroup');
 const adminOrder = appRequire('plugins/webgui/server/adminOrder');
 const push = appRequire('plugins/webgui/server/push');
 const analytics = appRequire('plugins/webgui/server/analytics');
+const themePresets = appRequire('plugins/webgui/themePresets');
 const os = require('os');
 const path = require('path');
 const knex = appRequire('init/knex').knex;
@@ -297,27 +298,6 @@ const configForFrontend = {};
 const cdn = config.plugins.webgui.cdn;
 const keywords = config.plugins.webgui.keywords || ' ';
 const description = config.plugins.webgui.description || ' ';
-const colors = [
-  { value: 'red', color: '#F44336' },
-  { value: 'pink', color: '#E91E63' },
-  { value: 'purple', color: '#9C27B0' },
-  { value: 'deep-purple', color: '#673AB7' },
-  { value: 'indigo', color: '#3F51B5' },
-  { value: 'blue', color: '#2196F3' },
-  { value: 'light-blue', color: '#03A9F4' },
-  { value: 'cyan', color: '#00BCD4' },
-  { value: 'teal', color: '#009688' },
-  { value: 'green', color: '#4CAF50' },
-  { value: 'light-green', color: '#8BC34A' },
-  { value: 'lime', color: '#CDDC39' },
-  { value: 'yellow', color: '#FFEB3B' },
-  { value: 'amber', color: '#FFC107' },
-  { value: 'orange', color: '#FF9800' },
-  { value: 'deep-orange', color: '#FF5722' },
-  { value: 'brown', color: '#795548' },
-  { value: 'blue-grey', color: '#607D8B' },
-  { value: 'grey', color: '#9E9E9E' },
-];
 const homePage = async (req, res) => {
   res.set({
     Link: [
@@ -336,10 +316,10 @@ const homePage = async (req, res) => {
     success[0].value = JSON.parse(success[0].value);
     return success[0].value;
   });
-  configForFrontend.themePrimary = base.themePrimary;
-  configForFrontend.themeAccent = base.themeAccent;
-  const filterColor = colors.filter(f => f.value === base.themePrimary);
-  configForFrontend.browserColor = filterColor[0] ? filterColor[0].color : '#3F51B5';
+  const resolvedTheme = themePresets.resolvePreset(base.themePrimary, base.themeAccent);
+  configForFrontend.themePrimary = resolvedTheme.primaryValue;
+  configForFrontend.themeAccent = resolvedTheme.accentValue;
+  configForFrontend.browserColor = resolvedTheme.browserColor;
   const analyticsCfg = analytics.resolveConfig(config.plugins.webgui, base);
   return res.render('index', {
     title: base.title,

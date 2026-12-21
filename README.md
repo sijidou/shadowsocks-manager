@@ -184,6 +184,8 @@ plugins:
 
 WebGUI **全站自动跟随系统主题**（`prefers-color-scheme: dark`）：在浅色/暗色系统间切换时，AngularJS Material 组件、卡片、弹窗、侧边栏、表单与版本标识会自动实时切换（二维码保持白底以便扫码）。
 
+后台 **设置 → 基本设置 → 主题配色方案** 提供 12 组经典双色成品卡片（点击单张同时应用「主色 + 第二色」，深浅色模式均经对比度校验）：`Nord`、`Dracula`、`Tokyo Night`、`Gruvbox`、`Catppuccin`、`Rosé Pine`、`Everforest`、`Solarized`、`One Dark`、`DaisyUI Sunset`、`DaisyUI Emerald`、`DaisyUI Corporate`。
+
 | `skin` 值 | 布局 | 明暗模式 | 风格说明 |
 | :--- | :--- | :--- | :--- |
 | `default` | 标准 | **随系统自动切换** | 默认简洁门户，暗色下为 OpenWrt 风格深灰石板色调 |

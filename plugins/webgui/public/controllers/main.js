@@ -1,7 +1,8 @@
 const app = angular.module('app');
+const themePresets = require('../../themePresets');
 
-app.controller('MainController', ['$scope', '$localStorage', '$location', '$http', '$translate', 'languageDialog', '$state', '$mdToast',
-  ($scope, $localStorage, $location, $http, $translate, languageDialog, $state, $mdToast) => {
+app.controller('MainController', ['$scope', '$localStorage', '$location', '$http', '$translate', 'languageDialog', '$state', '$mdToast', '$mdTheming',
+  ($scope, $localStorage, $location, $http, $translate, languageDialog, $state, $mdToast, $mdTheming) => {
     $scope.setConfig = (key, value) => {
       if(angular.isObject(key)) {
         for(const k in key) {
@@ -15,15 +16,27 @@ app.controller('MainController', ['$scope', '$localStorage', '$location', '$http
     $scope.config.title = window.title;
     $scope.config.skin = $scope.config.skin || 'default';
     $scope.config.fullscreenSkin = false;
+    $scope.currentThemePreset = themePresets.resolvePreset($scope.config.themePrimary, $scope.config.themeAccent);
     const darkMediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
     const applyColorScheme = isDark => {
+      const preset = $scope.currentThemePreset || themePresets.resolvePreset($scope.config.themePrimary, $scope.config.themeAccent);
+      const targetTheme = isDark ? preset.themeNames.dark : preset.themeNames.light;
+      $mdTheming.generateTheme(targetTheme);
       $scope.isDarkMode = !!isDark;
-      $scope.activeTheme = isDark ? 'dark' : 'default';
+      $scope.activeTheme = targetTheme;
       document.documentElement.classList.toggle('ssmgr-dark', !!isDark);
       const themeMeta = document.querySelector('meta[name="theme-color"]:not([media])');
       if (themeMeta) {
-        themeMeta.setAttribute('content', isDark ? '#161b22' : ($scope.config.browserColor || '#3F51B5'));
+        themeMeta.setAttribute('content', isDark ? preset.darkToolbar : preset.lightPrimary);
       }
+    };
+    $scope.applyThemePreset = presetId => {
+      const next = themePresets.resolvePreset(presetId);
+      $scope.currentThemePreset = next;
+      $scope.config.themePrimary = next.primaryValue;
+      $scope.config.themeAccent = next.accentValue;
+      $scope.config.browserColor = next.lightPrimary;
+      applyColorScheme($scope.isDarkMode);
     };
     applyColorScheme(darkMediaQuery ? darkMediaQuery.matches : false);
     if (darkMediaQuery) {

@@ -2,6 +2,7 @@ const knex = appRequire('init/knex').knex;
 const user = appRequire('plugins/user/index');
 const ciphers = appRequire('init/ciphers');
 const analytics = appRequire('plugins/webgui/server/analytics');
+const themePresets = appRequire('plugins/webgui/themePresets');
 
 const setDefaultValue = (key, value) => {
   knex('webguiSetting').select().where({
@@ -38,8 +39,8 @@ setDefaultValue('account', {
 setDefaultValue('base', {
   title: 'Shadowsocks-Manager',
   shortTitle: 'ssmgr',
-  themeAccent: 'pink',
-  themePrimary: 'blue',
+  themeAccent: 'nord-accent',
+  themePrimary: 'nord',
   serviceWorker: false,
   googleAnalytics: '',
   googleAnalyticsPropertyId: '',
@@ -185,6 +186,9 @@ exports.modifyBase = (req, res) => {
   }
   cleanData.googleAnalytics = parsedId.measurementId;
   cleanData.googleAnalyticsPropertyId = parsedProp.propertyId;
+  const resolvedTheme = themePresets.resolvePreset(cleanData.themePrimary, cleanData.themeAccent);
+  cleanData.themePrimary = resolvedTheme.primaryValue;
+  cleanData.themeAccent = resolvedTheme.accentValue;
   knex('webguiSetting').update({
     value: JSON.stringify(cleanData)
   }).where({
